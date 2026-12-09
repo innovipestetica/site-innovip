@@ -1,15 +1,18 @@
 import type { Metadata } from "next";
 import { BlackLandingPage } from "@/components/site/black-landing-page";
-import { getPublishedEntry } from "@/lib/cms/public-data";
+import { getMedia, getPublishedEntry } from "@/lib/cms/public-data";
+import { buildMetadata } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   const page = await getPublishedEntry("landing", "black");
-  return {
-    title: page?.seo.title || page?.title || "Lista VIP",
-    description: page?.seo.description || page?.summary || "Entre para a lista VIP da Innovip e receba novidades, condições especiais e atendimento próximo.",
-    alternates: { canonical: "/black" },
-    robots: page?.seo.noindex ? { index: false, follow: false } : undefined,
-  };
+  const image = page ? await getMedia(page.seo.mediaId) : null;
+  return buildMetadata({
+    title: page?.title || "Lista VIP",
+    description: page?.summary || "Entre para a lista VIP da Innovip e receba novidades, condições especiais e atendimento próximo.",
+    path: "/black",
+    seo: page?.seo,
+    image,
+  });
 }
 
 export default function VipLandingRoute() {

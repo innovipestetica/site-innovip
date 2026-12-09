@@ -1,14 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 
 // Nunca exibe a mensagem técnica ou o stack trace ao visitante.
 export default function ErrorPage({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // Só o código (digest) vai ao console/logs; nada técnico aparece ao visitante.
+  useEffect(() => {
+    console.error("Erro na página", error.digest ?? error.name);
+  }, [error]);
   return (
     <main
       id="conteudo"
