@@ -764,8 +764,11 @@
  * ".benefitGrid h3" (acima) vencia a de quatro colunas e fazia a última
  * coluna ("TRATAMENTO PERSONALIZADO") passar da borda da página.
  */
+.benefitGrid.benefitGridFour article {
+  padding-inline: clamp(14px, 1.6vw, 26px);
+}
 .benefitGrid.benefitGridFour h3 {
-  font-size: clamp(1.05rem, 1.55vw, 1.5rem);
-  overflow-wrap: break-word;
-  hyphens: auto;
+  font-size: clamp(1rem, 1.25vw, 1.3rem);
+  overflow-wrap: normal;
+  hyphens: manual;
 }
