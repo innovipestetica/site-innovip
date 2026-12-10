@@ -4,7 +4,7 @@ import { RenderBlocks } from "@/components/blocks/render-blocks";
 import { JsonLd, PageOpening } from "@/components/site/page-parts";
 import { getMedia, getPublicSettings, getPublishedEntry, loadPublicContext } from "@/lib/cms/public-data";
 import type { SiteSettings } from "@/lib/cms/settings";
-import { absoluteUrl, buildMetadata } from "@/lib/seo";
+import { absoluteUrl, buildMetadata, canonicalOrigin, DEFAULT_OG_IMAGE } from "@/lib/seo";
 import { pageAttrs } from "@/lib/consent/tracking-config";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,15 +25,26 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-/** Negócio local com dados factuais das Configurações públicas. */
+/**
+ * Negócio local (schema.org) só com dados factuais das Configurações públicas.
+ * Horários ficam de fora: no painel são texto livre ("Seg a sex: 9h às 19h"),
+ * e gerar openingHoursSpecification a partir disso seria inventar estrutura.
+ */
 function localBusiness(s: SiteSettings) {
   if (!s.business_name) return null;
   const a = s.address;
+  const sameAs = Object.values(s.social ?? {}).filter(Boolean);
   return {
     "@context": "https://schema.org",
-    "@type": "HealthAndBeautyBusiness",
+    "@type": ["MedicalBusiness", "HealthAndBeautyBusiness"],
+    "@id": `${canonicalOrigin()}/#clinica`,
     name: s.business_name,
+    ...(s.legal_name ? { legalName: s.legal_name } : {}),
     url: absoluteUrl("/"),
+    // Arquivo público estável (sem hash de build).
+    logo: absoluteUrl("/brand/innovip-logo.webp"),
+    image: absoluteUrl(DEFAULT_OG_IMAGE.url),
+    priceRange: "$$",
     ...(s.phone ? { telephone: `+${s.phone}` } : {}),
     ...(s.email ? { email: s.email } : {}),
     ...(a?.street && a.city
@@ -49,7 +60,7 @@ function localBusiness(s: SiteSettings) {
         }
       : {}),
     ...(s.map_url ? { hasMap: s.map_url } : {}),
-    sameAs: Object.values(s.social ?? {}).filter(Boolean),
+    ...(sameAs.length ? { sameAs } : {}),
   };
 }
 
@@ -59,10 +70,10 @@ export default async function HomePage() {
   // Sem Home publicada: página provisória (noindex), sem conteúdo inventado.
   if (!home) {
     return (
-      <main id="conteudo" className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-16 text-center" {...pageAttrs("home")}>
-        <Logo size={220} priority />
-        <h1 className="text-2xl font-bold text-brand-800 sm:text-3xl">Site em construção</h1>
-        <p className="max-w-md text-base text-muted">Em breve, o novo site da Innovip.</p>
+      <main id="conteudo" className="section container-prose flex flex-1 flex-col items-center justify-center text-center" {...pageAttrs("home")}>
+        <Logo size={200} priority />
+        <h1 className="title-page mt-8">Site em construção</h1>
+        <p className="lead mt-4 max-w-md">Em breve, o novo site da Innovip.</p>
       </main>
     );
   }

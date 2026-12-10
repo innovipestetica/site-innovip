@@ -27,6 +27,14 @@ export const metadata: Metadata = {
     template: "%s | Innovip",
   },
   applicationName: "Innovip",
+  // Padrão para páginas sem metadados próprios; a imagem vem de
+  // opengraph-image.tsx (arquivo nesta pasta).
+  openGraph: {
+    siteName: "Innovip",
+    locale: "pt_BR",
+    type: "website",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

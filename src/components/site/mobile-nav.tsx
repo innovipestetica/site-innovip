@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { MenuIcon, WhatsappIcon } from "@/components/brand/icons";
+import { isActivePath } from "./nav-styles";
 
 type Item = { label: string; href: string };
 
@@ -11,6 +13,7 @@ type Cta = { href: string; label: string; mode: string } | null;
 /**
  * Menu móvel: botão com aria-expanded/aria-controls, Escape fecha e devolve
  * o foco, primeiro link recebe foco ao abrir, fecha ao navegar.
+ * Painel abaixo do cabeçalho fixo, com links grandes e o CTA no fim.
  */
 export function MobileNav({ items, cta }: { items: Item[]; cta: Cta }) {
   const [open, setOpen] = useState(false);
@@ -49,38 +52,48 @@ export function MobileNav({ items, cta }: { items: Item[]; cta: Cta }) {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-control)] px-3 font-semibold text-brand-800 hover:bg-brand-50"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[var(--radius-control)] border border-line bg-surface-raised px-3 text-sm font-semibold text-brand-800 transition-colors hover:bg-brand-50 aria-expanded:border-brand-300 aria-expanded:bg-brand-50"
       >
-        <span aria-hidden="true" className="mr-2 text-lg leading-none">{open ? "✕" : "☰"}</span>
+        <MenuIcon open={open} className="size-5" />
         {open ? "Fechar" : "Menu"}
       </button>
       <div
         id={panelId}
         ref={panelRef}
         hidden={!open}
-        className="absolute inset-x-0 top-full z-40 border-b border-line bg-surface-raised px-4 pb-4 shadow-lg"
+        className="absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-y border-line bg-surface-raised shadow-[var(--shadow-card-hover)]"
       >
-        <nav aria-label="Principal (celular)">
-          <ul className="flex flex-col">
-            {items.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  aria-current={pathname === item.href ? "page" : undefined}
-                  className="flex min-h-12 items-center border-b border-line text-base font-semibold text-ink"
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        {cta ? (
-          <a href={cta.href} target="_blank" rel="noopener noreferrer" data-cta="evaluation" data-cta-target={cta.mode} data-cta-location="mobile_menu"
-            className="mt-4 flex min-h-12 items-center justify-center rounded-[var(--radius-control)] bg-brand-700 font-semibold text-white">
-            {cta.label}<span className="sr-only"> (abre em nova aba)</span>
-          </a>
-        ) : null}
+        <div className="container-site pt-2 pb-5">
+          <nav aria-label="Principal (celular)">
+            <ul className="flex flex-col">
+              {items.map((item) => {
+                const active = isActivePath(pathname, item.href);
+                return (
+                  <li key={item.href} className="border-b border-line last:border-b-0">
+                    <Link
+                      href={item.href}
+                      aria-current={active ? "page" : undefined}
+                      className="group flex min-h-14 items-center justify-between gap-3 font-display text-lg font-semibold text-ink hover:text-brand-800 aria-[current=page]:text-brand-800"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span aria-hidden="true" className={`h-5 w-0.5 rounded-full ${active ? "bg-gold-500" : "bg-transparent"}`} />
+                        {item.label}
+                      </span>
+                      <span aria-hidden="true" className="text-brand-500 transition-transform group-hover:translate-x-0.5">›</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          {cta ? (
+            <a href={cta.href} target="_blank" rel="noopener noreferrer" data-cta="evaluation" data-cta-target={cta.mode} data-cta-location="mobile_menu"
+              className="btn btn-primary btn-lg mt-4 w-full">
+              {cta.mode === "whatsapp" ? <WhatsappIcon className="size-5" /> : null}
+              {cta.label}<span className="sr-only"> (abre em nova aba)</span>
+            </a>
+          ) : null}
+        </div>
       </div>
     </div>
   );

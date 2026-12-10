@@ -14,8 +14,12 @@ export function RedirectPreview({ target, sourcePath }: { target: string; source
     window.location.replace(target);
   }, [sourcePath, target]);
   return (
-    <main id="conteudo" className="grid min-h-[50vh] place-items-center px-4 text-center">
-      <div><p className="font-semibold text-brand-800">Abrindo o destino…</p><p className="mt-2 text-sm text-muted">Se não abrir automaticamente, <a className="underline" href={target}>toque aqui</a>.</p></div>
+    <main id="conteudo" className="section container-prose grid min-h-[50vh] place-items-center text-center">
+      <div role="status">
+        <span aria-hidden="true" className="mx-auto mb-4 block size-8 animate-spin rounded-full border-2 border-brand-100 border-t-brand-700" />
+        <p className="font-display text-lg font-semibold text-brand-800">Abrindo o destino…</p>
+        <p className="mt-2 text-sm text-muted">Se não abrir automaticamente, <a className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4" href={target}>toque aqui</a>.</p>
+      </div>
     </main>
   );
 }

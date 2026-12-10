@@ -5,13 +5,15 @@ type LogoProps = {
   size?: number;
   priority?: boolean;
   className?: string;
+  /** Texto alternativo; use "" quando o nome já aparece ao lado (evita leitura dupla). */
+  alt?: string;
 };
 
-export function Logo({ size = 96, priority = false, className }: LogoProps) {
+export function Logo({ size = 96, priority = false, className, alt = "Innovip — clínica de estética" }: LogoProps) {
   return (
     <Image
       src={logo}
-      alt="Innovip — clínica de estética"
+      alt={alt}
       width={size}
       height={size}
       priority={priority}

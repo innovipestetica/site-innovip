@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Picture } from "@/components/blocks/render-blocks";
-import { Breadcrumbs } from "@/components/site/page-parts";
+import { Breadcrumbs, PageIntro } from "@/components/site/page-parts";
+import { cardImage, cardItem, cardLink } from "@/components/site/treatment-grid";
 import { listPublished } from "@/lib/cms/public-data";
 import { contextForCards } from "@/lib/cms/public-media";
 import { resolveMissing } from "@/lib/cms/resolve-missing";
@@ -26,22 +27,31 @@ export default async function BlogPage() {
   return (
     <main id="conteudo" className="flex-1" {...pageAttrs("blog_list")}>
       <Breadcrumbs items={[{ label: "Início", href: "/" }, { label: "Blog", href: "/blog" }]} />
-      <div className="mx-auto w-full max-w-5xl px-4 py-6">
-        <h1 className="text-center text-3xl font-bold text-brand-800 sm:text-5xl">Blog</h1>
-        <ul className="card-grid mt-8 [--card-gap:1.5rem]">
+      <PageIntro eyebrow="Conteúdo educativo" title="Blog" summary="Conteúdos educativos sobre estética e cuidados, da equipe Innovip." />
+      <div className="container-site section-tight">
+        <ul className="card-grid [--card-gap:1.5rem]">
           {posts.map((p) => {
             const cover = typeof p.data.mediaId === "string" ? ctx.media.get(p.data.mediaId) : undefined;
             return (
-              <li key={p.id}>
-                <article className="flex h-full flex-col rounded-[var(--radius-card)] border border-line bg-surface-raised p-4 text-center">
-                  {cover ? <Picture media={cover} sizes="(min-width: 1024px) 320px, (min-width: 640px) 50vw, 100vw" /> : null}
-                  <h2 className="mt-3 text-lg font-semibold text-brand-800">
-                    <Link href={`/blog/${p.slug}`} className="hover:underline">{p.title}</Link>
-                  </h2>
-                  {p.firstPublishedAt ? (
-                    <p className="mt-1 text-xs text-muted"><time dateTime={p.firstPublishedAt}>{dateFmt.format(new Date(p.firstPublishedAt))}</time></p>
+              <li key={p.id} className={cardItem}>
+                <article className="flex h-full flex-col">
+                  {cover ? (
+                    <div className="card-media">
+                      <Picture media={cover} sizes="(min-width: 1024px) 360px, (min-width: 640px) 50vw, 100vw" className={cardImage} />
+                    </div>
                   ) : null}
-                  {p.summary ? <p className="mt-2 text-sm text-muted">{p.summary}</p> : null}
+                  <div className="flex flex-1 flex-col px-2 pb-2 pt-4 text-left">
+                    {p.firstPublishedAt ? (
+                      <p className="text-xs font-medium uppercase tracking-wider text-gold-700">
+                        <time dateTime={p.firstPublishedAt}>{dateFmt.format(new Date(p.firstPublishedAt))}</time>
+                      </p>
+                    ) : null}
+                    <h2 className="mt-1.5 font-display text-lg font-semibold leading-snug text-brand-800">
+                      <Link href={`/blog/${p.slug}`} className={cardLink}>{p.title}</Link>
+                    </h2>
+                    {p.summary ? <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">{p.summary}</p> : null}
+                    <span aria-hidden="true" className="mt-auto pt-4 text-sm font-semibold text-brand-700">Ler artigo →</span>
+                  </div>
                 </article>
               </li>
             );

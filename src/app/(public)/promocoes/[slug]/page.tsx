@@ -42,12 +42,14 @@ export default async function PromotionPage({ params }: PageProps<"/promocoes/[s
           { label: promo.title, href: `/promocoes/${promo.slug}` },
         ]}
       />
-      <PageIntro title={promo.title} summary={promo.summary} media={cover} />
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
-        <Suspense fallback={<p className="text-sm text-muted" role="status">Verificando vigência da oferta…</p>}>
-          <PromotionStatus promo={promo} ctx={ctx} ctaLocation="promotion_page" />
-        </Suspense>
-        <PromotionTerms terms={promo.promotion?.terms} />
+      <PageIntro eyebrow="Promoção" title={promo.title} summary={promo.summary} media={cover} />
+      <div className="container-site section-tight">
+        <div className="flex max-w-2xl flex-col gap-4">
+          <Suspense fallback={<p className="text-sm text-muted" role="status">Verificando vigência da oferta…</p>}>
+            <PromotionStatus promo={promo} ctx={ctx} ctaLocation="promotion_page" />
+          </Suspense>
+          <PromotionTerms terms={promo.promotion?.terms} />
+        </div>
       </div>
       <RenderBlocks blocks={promo.blocks} ctx={ctx} pageHasTitle />
     </main>

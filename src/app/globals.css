@@ -54,6 +54,8 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* Cabeçalho fixo: âncoras e skip link não ficam escondidos embaixo dele. */
+    scroll-padding-top: 5.5rem;
   }
 
   body {

@@ -10,11 +10,11 @@ export function IndependentPage({ entry, ctx }: { entry: PublishedEntry; ctx: Re
   const data = entry.data;
   const logo = typeof data.logoMediaId === "string" ? ctx.media.get(data.logoMediaId) : undefined;
   const style: PageVariables = {
-    "--custom-bg": typeof data.pageBackground === "string" ? data.pageBackground : "#ffffff",
-    "--custom-text": typeof data.pageText === "string" ? data.pageText : "#1e2b27",
-    "--custom-accent": typeof data.pageAccent === "string" ? data.pageAccent : "#008d68",
-    "--custom-button": typeof data.buttonBackground === "string" ? data.buttonBackground : "#008d68",
-    "--custom-button-text": typeof data.buttonText === "string" ? data.buttonText : "#ffffff",
+    "--custom-bg": typeof data.pageBackground === "string" ? data.pageBackground : "var(--color-surface-raised)",
+    "--custom-text": typeof data.pageText === "string" ? data.pageText : "var(--color-ink)",
+    "--custom-accent": typeof data.pageAccent === "string" ? data.pageAccent : "var(--color-vip-700)",
+    "--custom-button": typeof data.buttonBackground === "string" ? data.buttonBackground : "var(--color-vip-700)",
+    "--custom-button-text": typeof data.buttonText === "string" ? data.buttonText : "var(--color-surface-raised)",
   };
 
   return (

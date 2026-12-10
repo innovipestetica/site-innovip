@@ -1,4 +1,5 @@
-import { Fragment, Suspense, type CSSProperties, type ReactNode } from "react";
+import { formatAddress } from "@/lib/cms/format";
+import { Fragment, Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { requestNow } from "@/lib/request-time";
 import { stepLabelText, type Block, type CtaAction } from "@/lib/cms/blocks";
@@ -8,30 +9,64 @@ import { formatCents } from "@/lib/cms/format";
 import { activePromotions, type RenderContext, type RenderEntry, type RenderMedia } from "@/lib/cms/render-context";
 import { evaluationTarget, phoneHref, whatsappHref } from "@/lib/cms/settings";
 import { EvaluationLink } from "@/components/site/evaluation-link";
+import { jsonLdString } from "@/lib/seo";
 import { RichText } from "./rich-text";
 import { BannerCarousel } from "./banner-carousel";
 import { CardCarousel } from "./card-carousel";
-import { CareFlow } from "./care-flow";
+import { CareFlow, TIMELINE_MAX } from "./care-flow";
+import { FeatureIconSvg } from "./flow-icons";
+import { SectionHeading } from "./section-heading";
 import { YoutubeVideo } from "./youtube-video";
 
 /**
- * Renderização dos blocos (Server Components, sem JS no cliente).
- * Visual da etapa 2 (funcional/acessível); refinado na etapa 3.
+ * Renderização dos blocos (Server Components; JS no cliente só nos carrosséis
+ * e no vídeo). Base visual comum de globals.css: .section, .container-site,
+ * .title-section, .eyebrow, .card, .card-media, .btn.
  * Seções sem conteúdo aprovado ficam ocultas no modo público.
  */
 
-const section = "mx-auto w-full max-w-5xl px-4 py-10 sm:py-14";
+/**
+ * Ritmo vertical: seções "lisas" (sem fundo próprio) seguidas não somam os dois
+ * espaçamentos — a de baixo perde o respiro de cima (marcador .blk-flow).
+ * Seções com fundo (destaque, faixa de chamada, preço, cor ou imagem do
+ * painel) mantêm o respiro completo.
+ */
+const flow = "blk-flow [.blk-flow+&]:pt-0";
+const section = `section container-site ${flow}`;
+/** Tipos que renderizam uma seção sem fundo próprio. */
+const PLAIN_BLOCKS = new Set<Block["type"]>([
+  "rich_text", "image", "features", "steps", "care_flow", "steps_carousel", "notice", "faq_list",
+  "treatment_list", "team_list", "testimonial_list", "category_list", "concern_list", "promotion_list", "gallery", "contact",
+]);
+
+/** Quantos itens as listas longas mostram de início (se o bloco não tiver `limit`). */
+const LIST_LIMIT = 6;
+
+const OBJECT_POSITION = {
+  center: "object-center",
+  top: "object-top",
+  bottom: "object-bottom",
+  left: "object-left",
+  right: "object-right",
+} as const;
 
 function PreviewNote({ ctx, children }: { ctx: RenderContext; children: React.ReactNode }) {
   if (ctx.mode !== "preview") return null;
   return (
-    <p className="mx-auto my-2 max-w-5xl rounded-lg border border-dashed border-gold-700 bg-gold-100 px-4 py-2 text-sm text-gold-700">
+    <p className="mx-auto my-2 max-w-[70rem] rounded-lg border border-dashed border-gold-700 bg-gold-100 px-4 py-2 text-sm text-gold-700">
       Prévia: {children}
     </p>
   );
 }
 
-export function Picture({ media, sizes, priority, className = "h-auto w-full rounded-[var(--radius-card)] object-cover" }: { media: RenderMedia; sizes: string; priority?: boolean; className?: string }) {
+export function Picture({ media, sizes, priority, alt, className = "h-auto w-full rounded-[var(--radius-card)] object-cover" }: {
+  media: RenderMedia;
+  sizes: string;
+  priority?: boolean;
+  /** Substitui o texto alternativo da mídia ("" = decorativa). */
+  alt?: string;
+  className?: string;
+}) {
   const largest = media.sources.at(-1);
   if (!largest) return null;
   return (
@@ -41,7 +76,7 @@ export function Picture({ media, sizes, priority, className = "h-auto w-full rou
       src={largest.url}
       srcSet={media.sources.map((s) => `${s.url} ${s.width}w`).join(", ")}
       sizes={sizes}
-      alt={media.alt}
+      alt={alt ?? media.alt}
       width={media.width ?? undefined}
       height={media.height ?? undefined}
       loading={priority ? "eager" : "lazy"}
@@ -81,18 +116,19 @@ function ctaHref(action: CtaAction, ctx: RenderContext): string | null {
   }
 }
 
-function CtaButton({ action, ctx, variant = "primary", location }: { action: CtaAction; ctx: RenderContext; variant?: "primary" | "secondary" | "onDark"; location?: string }) {
+function CtaButton({ action, ctx, variant = "primary", size, location }: {
+  action: CtaAction;
+  ctx: RenderContext;
+  /** onDark: fundo claro sobre faixas escuras (brand-800 sobre surface 7.8:1). */
+  variant?: "primary" | "secondary" | "onDark";
+  size?: "lg";
+  location?: string;
+}) {
   const href = ctaHref(action, ctx);
   if (!href) {
     return <PreviewNote ctx={ctx}>botão “{action.label}” oculto — configure o WhatsApp ou o destino do agendamento em Configurações públicas.</PreviewNote>;
   }
-  const cls =
-    variant === "primary"
-      ? "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-700 px-6 font-semibold text-white hover:bg-brand-800"
-      : variant === "onDark"
-        ? // Faixa escura: fundo claro para contraste AA (brand-800 sobre surface 7.8:1).
-          "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-surface px-6 font-semibold text-brand-800 hover:bg-gold-100"
-        : "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-brand-700 px-6 font-semibold text-brand-800 hover:bg-brand-50";
+  const cls = `btn ${size === "lg" ? "btn-lg " : ""}${variant === "primary" ? "btn-primary" : variant === "onDark" ? "btn-on-dark" : "btn-secondary"}`;
   const external = href.startsWith("https://");
   const target = action.kind === "evaluation" ? evaluationTarget(ctx.settings)?.mode : undefined;
   return external ? (
@@ -105,30 +141,109 @@ function CtaButton({ action, ctx, variant = "primary", location }: { action: Cta
 }
 
 function Heading({ text, id }: { text?: string; id?: string }) {
-  if (!text) return null;
-  return <h2 id={id} className="mb-8 text-center text-2xl font-bold text-brand-800 sm:text-3xl">{text}</h2>;
+  return <SectionHeading text={text} id={id} />;
 }
 
 function resolveEntries(ids: string[], ctx: RenderContext): RenderEntry[] {
   return ids.map((id) => ctx.entries.get(id)).filter((e): e is RenderEntry => !!e && (e.published || ctx.mode === "preview"));
 }
 
-export function EntryCard({ entry, ctx }: { entry: RenderEntry; ctx: RenderContext }) {
-  const href = publicPath(entry.type, entry.slug);
-  const cover = typeof entry.data.mediaId === "string" ? ctx.media.get(entry.data.mediaId) : undefined;
-  const body = (
+/** Imagem de cartão: proporção fixa 4:3 (.card-media); `zoom`: leve zoom no hover (só cartões clicáveis). */
+function CardMedia({ media, sizes, className = "", zoom = false }: { media: RenderMedia; sizes: string; className?: string; zoom?: boolean }) {
+  const hover = zoom ? "transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:transition-none" : "";
+  return (
+    <div className="card-media">
+      <Picture media={media} sizes={sizes} className={`${hover} ${className}`.trim()} />
+    </div>
+  );
+}
+
+const CARD_SIZES = "(min-width: 1024px) 352px, (min-width: 640px) 50vw, 100vw";
+
+/**
+ * Cartão com imagem (tratamento, promoção, profissional): mesma marcação em
+ * todos. Só os clicáveis ganham .card-interactive (hover de elevação); o link
+ * cobre o cartão inteiro e recebe o anel de foco.
+ */
+function MediaCard({ href, media, mediaClassName, children }: { href?: string | null; media?: RenderMedia; mediaClassName?: string; children: ReactNode }) {
+  const inner = (
     <>
-      {cover ? <Picture media={cover} sizes="(min-width: 1024px) 320px, 100vw" /> : null}
-      <h3 className="mt-3 text-lg font-semibold text-brand-800">{entry.title}</h3>
-      {entry.summary ? <p className="mt-1 text-sm text-muted">{entry.summary}</p> : null}
-      {!entry.published ? <p className="mt-1 text-xs font-semibold text-gold-700">não publicado</p> : null}
+      {media ? <CardMedia media={media} sizes={CARD_SIZES} className={mediaClassName} zoom={!!href} /> : null}
+      <div className="flex flex-1 flex-col px-2 pt-4 pb-2">{children}</div>
     </>
   );
   return (
-    <li className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-4 text-center">
-      {href ? <Link href={href} className="block">{body}</Link> : body}
+    <li className={`blk-card card ${href ? "card-interactive " : ""}group flex flex-col p-3 text-center`}>
+      {href ? (
+        <Link href={href} className="-m-3 flex flex-1 flex-col rounded-[var(--radius-card)] p-3 focus-visible:outline-offset-2">{inner}</Link>
+      ) : inner}
     </li>
   );
+}
+
+function CardTitle({ children }: { children: ReactNode }) {
+  return <h3 className="text-lg leading-snug font-semibold text-brand-800">{children}</h3>;
+}
+
+function MoreLink() {
+  return <span className="blk-accent mt-auto pt-4 text-sm font-semibold text-brand-700">Saiba mais <span aria-hidden="true">→</span></span>;
+}
+
+export function EntryCard({ entry, ctx }: { entry: RenderEntry; ctx: RenderContext }) {
+  const href = publicPath(entry.type, entry.slug);
+  const cover = typeof entry.data.mediaId === "string" ? ctx.media.get(entry.data.mediaId) : undefined;
+  return (
+    <MediaCard href={href} media={cover}>
+      <CardTitle>{entry.title}</CardTitle>
+      {entry.summary ? <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">{entry.summary}</p> : null}
+      {!entry.published ? <p className="mt-1 text-xs font-semibold text-gold-700">não publicado</p> : null}
+      {href ? <MoreLink /> : null}
+    </MediaCard>
+  );
+}
+
+/**
+ * Grade com no máximo `limit` itens. O excedente vira um link "ver todos"
+ * (quando há uma página com a lista completa) ou um <details> "ver mais"
+ * (funciona sem JavaScript).
+ */
+function LimitedGrid({ items, limit, more, moreLabel }: { items: ReactNode[]; limit: number; more?: { href: string; label: string }; moreLabel?: string }) {
+  const first = items.slice(0, limit);
+  const rest = more ? [] : items.slice(limit);
+  return (
+    <>
+      <ul className="card-grid [--card-gap:1.5rem]">{first}</ul>
+      {rest.length ? (
+        <details className="group/more mt-6">
+          <summary className="btn btn-secondary mx-auto w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            <span className="group-open/more:hidden">{moreLabel ?? "Ver mais"} ({rest.length})</span>
+            <span className="hidden group-open/more:inline">Mostrar menos</span>
+          </summary>
+          <ul className="card-grid mt-6 [--card-gap:1.5rem]">{rest}</ul>
+        </details>
+      ) : null}
+      {more ? (
+        <p className="mt-10 text-center">
+          <Link href={more.href} className="btn btn-secondary">{more.label} <span aria-hidden="true">→</span></Link>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** Limite configurado no bloco (se o tipo tiver `limit`), senão LIST_LIMIT. */
+function blockLimit(b: Block): number {
+  const limit = (b as { limit?: unknown }).limit;
+  return typeof limit === "number" && limit >= 1 ? limit : LIST_LIMIT;
+}
+
+/** "Ver todos": a categoria, se o bloco filtrar uma (`categoryId`), senão o catálogo. */
+function treatmentsHref(b: Block, ctx: RenderContext): { href: string; label: string } {
+  const categoryId = (b as { categoryId?: unknown }).categoryId;
+  const category = typeof categoryId === "string" ? ctx.categories.find((c) => c.id === categoryId) : undefined;
+  return category
+    ? { href: `/tratamentos/categoria/${category.slug}`, label: `Ver todos em ${category.name}` }
+    : { href: "/tratamentos", label: "Ver todos os tratamentos" };
 }
 
 /**
@@ -144,22 +259,31 @@ export function RenderBlocks({ blocks, ctx, pageHasTitle = false }: { blocks: Bl
         // Cores escolhidas no painel: invólucro com variáveis CSS (globals.css).
         const styled = blockStyleAttrs(block.style);
         const media = block.backdrop?.mediaId ? ctx.media.get(block.backdrop.mediaId) : undefined;
-        const image = media?.sources.at(-1)?.url;
-        const backdropStyle: CSSProperties | undefined = image ? {
-          backgroundImage: `linear-gradient(rgba(0,0,0,${block.backdrop!.overlay / 100}), rgba(0,0,0,${block.backdrop!.overlay / 100})), url("${image}")`,
-          backgroundPosition: block.backdrop!.position,
-          backgroundSize: "cover",
-          backgroundRepeat: "no-repeat",
-          minHeight: block.backdrop!.minHeight ? `${block.backdrop!.minHeight}px` : undefined,
-        } : undefined;
-        if (!styled && !backdropStyle) return <Fragment key={block.id}>{content}</Fragment>;
+        const backdrop = media && block.backdrop ? { ...block.backdrop, media } : undefined;
+        if (!styled && !backdrop) return <Fragment key={block.id}>{content}</Fragment>;
+        // Invólucro sem fundo próprio continua no ritmo das seções lisas.
+        const plain = PLAIN_BLOCKS.has(block.type) && !backdrop && !(styled && "data-background" in styled);
+        const className = [
+          styled?.className,
+          backdrop ? "blk-backdrop relative isolate flex flex-col justify-center overflow-hidden" : "",
+          plain ? "blk-flow [.blk-flow+&>.blk-flow]:pt-0" : "",
+        ].filter(Boolean).join(" ");
         return (
           <div
             key={block.id}
             {...styled}
-            className={`${styled?.className ?? ""}${backdropStyle ? " blk-backdrop" : ""}`.trim()}
-            style={{ ...(styled?.style ?? {}), ...(backdropStyle ?? {}) }}
+            className={className}
+            style={{ ...(styled?.style ?? {}), ...(backdrop?.minHeight ? { minHeight: `${backdrop.minHeight}px` } : {}) }}
           >
+            {backdrop ? (
+              <>
+                {/* Imagem de fundo como <img> (srcset: o navegador baixa só a variante necessária). */}
+                <Picture media={backdrop.media} sizes="100vw" priority={idx === 0} alt=""
+                  className={`absolute inset-0 -z-10 h-full w-full object-cover ${OBJECT_POSITION[backdrop.position]}`} />
+                {/* Sobreposição escura (estilo inline: vence a regra que deixa filhos transparentes). */}
+                <div aria-hidden="true" className="absolute inset-0 -z-10" style={{ backgroundColor: `rgb(0 0 0 / ${backdrop.overlay / 100})` }} />
+              </>
+            ) : null}
             {content}
           </div>
         );
@@ -176,17 +300,19 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       const Title = first && !pageHasTitle ? "h1" : "h2";
       return (
         <section className="bg-gold-100/50">
-          <div className={`${section} flex flex-col items-center gap-10 text-center`}>
+          <div className="section container-site flex flex-col items-center gap-10 text-center sm:gap-12">
             <div className="mx-auto max-w-3xl">
-              <Title className="text-3xl font-bold text-brand-800 sm:text-5xl sm:leading-tight">{b.heading}</Title>
-              {b.subheading ? <p className="mx-auto mt-5 max-w-2xl text-lg text-muted">{b.subheading}</p> : null}
-              <div className="mt-8 flex flex-wrap justify-center gap-3">
-                {b.primary ? <CtaButton action={b.primary} ctx={ctx} /> : null}
-                {b.secondary ? <CtaButton action={b.secondary} ctx={ctx} variant="secondary" /> : null}
-              </div>
+              <Title className="title-page">{b.heading}</Title>
+              {b.subheading ? <p className="lead mx-auto mt-5 max-w-2xl sm:text-lg">{b.subheading}</p> : null}
+              {b.primary || b.secondary ? (
+                <div className="mt-8 flex flex-wrap justify-center gap-3">
+                  {b.primary ? <CtaButton action={b.primary} ctx={ctx} size="lg" location="hero" /> : null}
+                  {b.secondary ? <CtaButton action={b.secondary} ctx={ctx} variant="secondary" size="lg" location="hero" /> : null}
+                </div>
+              ) : null}
             </div>
             {media ? (
-              <div className="w-full max-w-4xl">
+              <div className="w-full max-w-4xl [&_img]:shadow-[var(--shadow-card)]">
                 <ImageLink href={b.imageLink}><Picture media={media} sizes="(min-width: 1024px) 896px, 100vw" priority={first} /></ImageLink>
               </div>
             ) : null}
@@ -208,7 +334,7 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
         <>
           {missing ? <PreviewNote ctx={ctx}>{missing} banner(s) com imagem fora do site ficam ocultos.</PreviewNote> : null}
           {slides.length ? (
-            <div className="mx-auto w-full max-w-6xl px-0 pb-6 sm:px-4 sm:pt-4">
+            <div className="mx-auto w-full max-w-6xl px-0 pb-4 sm:px-4 sm:pt-6">
               <BannerCarousel
                 slides={slides}
                 label={b.label || "Destaques"}
@@ -232,8 +358,8 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       return (
         <section aria-labelledby={b.heading ? headingId : undefined} className={section}>
           <Heading text={b.heading} id={headingId} />
-          {/* Coluna centralizada; parágrafos longos alinhados à esquerda para leitura. */}
-          <div className="mx-auto max-w-3xl"><RichText doc={b.body} /></div>
+          {/* Coluna de leitura (~70 caracteres), alinhada à esquerda. */}
+          <div className="mx-auto max-w-[44rem]"><RichText doc={b.body} /></div>
         </section>
       );
     case "image": {
@@ -241,8 +367,8 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       if (!media) return <PreviewNote ctx={ctx}>imagem ainda não disponível.</PreviewNote>;
       return (
         <figure className={section}>
-          <ImageLink href={b.link}><Picture media={media} sizes="(min-width: 1024px) 1024px, 100vw" priority={first} /></ImageLink>
-          {b.caption ? <figcaption className="mt-2 text-center text-sm text-muted">{b.caption}</figcaption> : null}
+          <ImageLink href={b.link}><Picture media={media} sizes="(min-width: 1152px) 1120px, 100vw" priority={first} /></ImageLink>
+          {b.caption ? <figcaption className="mt-3 text-center text-sm text-muted">{b.caption}</figcaption> : null}
         </figure>
       );
     }
@@ -251,28 +377,44 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
         const benefits = (b.pricingBenefits || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
         const offerImageId = b.mediaId ?? b.discountImageId;
         const offerImage = offerImageId ? ctx.media.get(offerImageId) : undefined;
-        const offerImageSource = offerImage?.sources.at(-1);
+        // Tokens da campanha (globals.css): ivory, night, vip-500/700/900, shadow-card.
+        // Contraste: night sobre branco ~19:1; muted 6:1; vip-700 sobre branco 5.3:1;
+        // branco sobre o degradê vip-700 → night ≥ 5.3:1; gold-100 sobre vip-700 ≥ 4.8:1.
         return (
-          <section className="bg-[#f7f4ee] px-4 py-16 text-[#101513] sm:py-24">
-            <div className="mx-auto max-w-7xl overflow-hidden rounded-[2rem] border border-[#0b664f]/15 bg-white shadow-[0_25px_80px_rgba(0,80,60,0.12)] lg:grid lg:grid-cols-[1.65fr_1fr]">
-              <div className="relative min-h-[560px] overflow-hidden p-8 sm:p-12 lg:p-16">
-                {/* Variantes otimizadas no upload; a imagem usa recorte editorial próprio do bloco. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {offerImageSource ? <img src={offerImageSource.url} alt={offerImage?.alt || ""} className="absolute inset-y-0 right-0 hidden h-full w-[48%] object-cover lg:block" loading="lazy" decoding="async" /> : null}
+          <section className="section bg-ivory px-4 text-night">
+            <div className="mx-auto max-w-6xl overflow-hidden rounded-[1.75rem] border border-vip-900/15 bg-surface-raised shadow-card lg:grid lg:grid-cols-[1.65fr_1fr]">
+              <div className="relative overflow-hidden p-8 sm:p-12 lg:min-h-[34rem] lg:p-14">
+                {offerImage ? (
+                  <Picture media={offerImage} sizes="(min-width: 1024px) 34vw, 1px" alt={offerImage.alt || ""}
+                    className="absolute inset-y-0 right-0 hidden h-full w-[48%] object-cover lg:block" />
+                ) : null}
                 <div className="relative z-10 max-w-xl lg:max-w-[55%]">
-                  {b.pricingEyebrow ? <p className="flex items-center gap-5 text-xs font-bold uppercase tracking-[0.3em] text-[#08745a] after:h-px after:w-20 after:bg-[#8fa29a]">{b.pricingEyebrow}</p> : null}
-                  <h2 className="mt-10 text-4xl font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl">{b.heading}</h2>
-                  {b.text ? <p className="mt-7 text-base leading-8 text-[#59635f] sm:text-lg">{b.text}</p> : null}
-                  {benefits.length ? <ul className="mt-9 space-y-4 text-base sm:text-lg">{benefits.map((benefit) => <li key={benefit} className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#075e49] font-bold text-white">✓</span><span>{benefit}</span></li>)}</ul> : null}
+                  {b.pricingEyebrow ? <p className="eyebrow flex items-center gap-4 text-vip-700 after:h-px after:w-16 after:bg-vip-500/40">{b.pricingEyebrow}</p> : null}
+                  <h2 className="mt-8 font-display text-4xl leading-[1.05] font-bold tracking-[-0.03em] sm:text-5xl">{b.heading}</h2>
+                  {b.text ? <p className="mt-6 text-base leading-relaxed text-muted sm:text-lg">{b.text}</p> : null}
+                  {benefits.length ? (
+                    <ul className="mt-8 space-y-3.5 text-base sm:text-lg">
+                      {benefits.map((benefit) => (
+                        <li key={benefit} className="flex items-start gap-3">
+                          <CheckBullet tone="solid" />
+                          <span>{benefit}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               </div>
-              <div className="relative flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_top_right,#08745a_0%,#043f32_45%,#022c24_100%)] p-8 text-center text-white sm:p-12 lg:p-14">
-                {b.discountBadge ? <div className="rounded-full border border-[#d9cfae] px-5 py-2 text-xs font-bold uppercase tracking-[0.14em] text-[#f7efd4]">{b.discountBadge}</div> : null}
-                {b.discountLabel ? <p className="mt-12 flex items-center justify-center gap-5 text-xs font-bold uppercase tracking-[0.3em] text-white/90 before:h-px before:w-10 before:bg-white/60 after:h-px after:w-10 after:bg-white/60">{b.discountLabel}</p> : null}
-                {b.discountPercent ? <p className="mt-7 font-serif text-[7rem] font-semibold leading-[0.8] tracking-[-0.08em] text-[#fffdf5] sm:text-[9rem]">{b.discountPercent}</p> : null}
-                {b.discountSuffix ? <p className="mt-7 text-2xl font-semibold uppercase tracking-[0.16em] sm:text-3xl">{b.discountSuffix}</p> : null}
-                {b.urgency ? <p className="mt-5 text-lg text-[#efe7d0]">{b.urgency}</p> : null}
-                <div className="mt-10 [&_a]:!border-white [&_a]:!bg-white [&_a]:!text-[#064d3c] [&_button]:!border-white [&_button]:!bg-white [&_button]:!text-[#064d3c]"><CtaButton action={b.action} ctx={ctx} /></div>
+              <div className="relative flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_top_right,var(--color-vip-700)_0%,var(--color-vip-900)_45%,var(--color-night)_100%)] p-8 text-center text-white sm:p-12">
+                {b.discountBadge ? <p className="rounded-full border border-gold-300/70 px-5 py-2 text-xs font-bold tracking-[0.14em] text-gold-100 uppercase">{b.discountBadge}</p> : null}
+                {b.discountLabel ? (
+                  <p className="mt-10 flex items-center justify-center gap-4 text-xs font-bold tracking-[0.24em] text-white uppercase before:h-px before:w-8 before:bg-white/50 after:h-px after:w-8 after:bg-white/50">
+                    {b.discountLabel}
+                  </p>
+                ) : null}
+                {b.discountPercent ? <p className="mt-6 font-display text-[6rem] leading-[0.85] font-bold tracking-[-0.05em] text-white sm:text-[7.5rem]">{b.discountPercent}</p> : null}
+                {b.discountSuffix ? <p className="mt-5 font-display text-2xl font-semibold tracking-[0.14em] uppercase sm:text-3xl">{b.discountSuffix}</p> : null}
+                {b.urgency ? <p className="mt-4 text-lg text-gold-100">{b.urgency}</p> : null}
+                <div className="mt-9"><CtaButton action={b.action} ctx={ctx} variant="onDark" size="lg" location="discount" /></div>
               </div>
             </div>
           </section>
@@ -281,20 +423,30 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       if (b.variant === "pricing") {
         const benefits = (b.pricingBenefits || b.text || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
         return (
-          <section className="bg-[#f7f4ee] px-4 py-16 text-[#101513] sm:py-24">
-            <div className="mx-auto max-w-6xl">
-              {b.pricingEyebrow ? <div className="mb-10 flex items-center justify-center gap-5 text-center text-xs font-bold uppercase tracking-[0.3em] text-[#245c4d] before:h-px before:w-20 before:bg-[#8fa29a] after:h-px after:w-20 after:bg-[#8fa29a]">{b.pricingEyebrow}</div> : null}
-              <div className="grid overflow-hidden rounded-3xl border border-[#008d68]/20 bg-white/70 shadow-[0_25px_80px_rgba(0,80,60,0.10)] md:grid-cols-2">
-                <div className="p-8 sm:p-12 lg:p-16">
-                  <h2 className="text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-5xl">{b.heading}</h2>
-                  {benefits.length ? <ul className="mt-8 space-y-4 text-base text-[#4f5c57] sm:text-lg">{benefits.map((benefit) => <li key={benefit} className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#008d68]/10 font-bold text-[#008d68]">✓</span><span>{benefit}</span></li>)}</ul> : null}
+          <section className="section bg-ivory px-4 text-night">
+            <div className="mx-auto max-w-5xl">
+              {b.pricingEyebrow ? (
+                <p className="eyebrow mb-8 flex items-center justify-center gap-4 text-center text-vip-700 before:h-px before:w-12 before:bg-vip-500/40 after:h-px after:w-12 after:bg-vip-500/40">
+                  {b.pricingEyebrow}
+                </p>
+              ) : null}
+              <div className="grid overflow-hidden rounded-[1.75rem] border border-vip-500/20 bg-surface-raised shadow-card md:grid-cols-2">
+                <div className="p-8 sm:p-12">
+                  <h2 className="font-display text-3xl leading-tight font-bold tracking-[-0.02em] sm:text-4xl">{b.heading}</h2>
+                  {benefits.length ? (
+                    <ul className="mt-8 space-y-3.5 text-base text-muted sm:text-lg">
+                      {benefits.map((benefit) => (
+                        <li key={benefit} className="flex items-start gap-3"><CheckBullet tone="soft" /><span>{benefit}</span></li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
-                <div className="relative border-t border-[#008d68]/15 p-8 sm:p-12 md:border-l md:border-t-0 lg:p-16">
-                  {b.oldPrice ? <p className="text-xl text-[#6b7470] line-through sm:text-2xl">{b.oldPrice}</p> : null}
-                  {b.price ? <p className="mt-2 text-5xl font-bold leading-none tracking-[-0.05em] text-[#008d68] sm:text-7xl">{b.price}</p> : null}
-                  {b.installment ? <p className="mt-4 text-2xl text-[#173c32] sm:text-3xl">{b.installment}</p> : null}
-                  {b.urgency ? <p className="mt-7 flex items-center gap-2 text-sm font-medium text-[#31594e]"><span aria-hidden="true">◷</span>{b.urgency}</p> : null}
-                  <div className="mt-8"><CtaButton action={b.action} ctx={ctx} /></div>
+                <div className="flex flex-col justify-center border-t border-vip-500/15 bg-ivory/60 p-8 sm:p-12 md:border-t-0 md:border-l">
+                  {b.oldPrice ? <p className="text-xl text-muted line-through sm:text-2xl"><span className="sr-only">De </span>{b.oldPrice}</p> : null}
+                  {b.price ? <p className="mt-2 font-display text-5xl leading-none font-bold tracking-[-0.03em] text-vip-700 sm:text-6xl">{b.oldPrice ? <span className="sr-only">Por </span> : null}{b.price}</p> : null}
+                  {b.installment ? <p className="mt-4 text-xl text-vip-900 sm:text-2xl">{b.installment}</p> : null}
+                  {b.urgency ? <p className="mt-6 flex items-center gap-2 text-sm font-medium text-vip-900"><span aria-hidden="true">◷</span>{b.urgency}</p> : null}
+                  <div className="mt-8"><CtaButton action={b.action} ctx={ctx} size="lg" location="pricing" /></div>
                 </div>
               </div>
             </div>
@@ -303,43 +455,66 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       }
       return (
         <section className="bg-brand-800 text-white">
-          <div className={`${section} flex flex-col items-center gap-4 text-center`}>
-            <h2 className="text-2xl font-bold sm:text-3xl">{b.heading}</h2>
-            {b.text ? <p className="max-w-2xl text-white/90">{b.text}</p> : null}
-            <CtaButton action={b.action} ctx={ctx} variant="onDark" />
+          <div className="section-tight container-site flex flex-col items-center gap-4 text-center">
+            <h2 className="title-section text-white">{b.heading}</h2>
+            {b.text ? <p className="lead max-w-2xl text-white/90">{b.text}</p> : null}
+            <div className="mt-3"><CtaButton action={b.action} ctx={ctx} variant="onDark" size="lg" /></div>
           </div>
         </section>
       );
     case "features":
-    case "steps":
       return (
         <section aria-labelledby={b.heading ? headingId : undefined} className={section}>
           <Heading text={b.heading} id={headingId} />
-          {b.type === "steps" ? (
-            <ol className="card-grid">
-              {b.items.map((it, i) => (
-                <li key={i} className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-5 text-center">
-                  {stepLabelText(b, it, i, false) ? <span className="blk-accent text-sm font-semibold text-gold-700">{stepLabelText(b, it, i, false)}</span> : null}
-                  <h3 className="mt-1 font-semibold text-brand-800">{it.title}</h3>
-                  {it.text ? <p className="mt-1 text-sm text-muted">{it.text}</p> : null}
+          <ul className="card-grid [--card-gap:1.5rem]">
+            {b.items.map((it, i) => {
+              const iconMedia = it.iconMediaId ? ctx.media.get(it.iconMediaId) : undefined;
+              return (
+                <li key={i} className="blk-card card flex flex-col items-center px-6 py-8 text-center">
+                  {iconMedia || it.icon ? (
+                    <span className="blk-accent mb-5 flex size-14 items-center justify-center rounded-full border border-gold-300 bg-brand-50 text-brand-800">
+                      {iconMedia ? (
+                        <Picture media={iconMedia} sizes="32px" alt="" className="size-8 object-contain" />
+                      ) : it.icon ? (
+                        <FeatureIconSvg name={it.icon} className="size-7" />
+                      ) : null}
+                    </span>
+                  ) : null}
+                  <h3 className="text-lg leading-snug font-semibold text-brand-800">{it.title}</h3>
+                  {it.text ? <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted">{it.text}</p> : null}
                 </li>
-              ))}
-            </ol>
-          ) : (
-            <ul className="card-grid">
-              {b.items.map((it, i) => (
-                <li key={i} className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-5 text-center">
-                  <h3 className="font-semibold text-brand-800">{it.title}</h3>
-                  {it.text ? <p className="mt-1 text-sm text-muted">{it.text}</p> : null}
-                </li>
-              ))}
-            </ul>
-          )}
+              );
+            })}
+          </ul>
+        </section>
+      );
+    case "steps":
+      if (b.items.length <= TIMELINE_MAX) {
+        // Mesma linha do tempo do fluxo do atendimento (número no círculo).
+        return (
+          <section aria-labelledby={b.heading ? headingId : undefined} className={section}>
+            <CareFlow heading={b.heading} headingId={headingId}
+              items={b.items.map((it, i) => ({ key: String(i), title: it.title, text: it.text, label: stepLabelText(b, it, i, false) }))} />
+          </section>
+        );
+      }
+      return (
+        <section aria-labelledby={b.heading ? headingId : undefined} className={section}>
+          <Heading text={b.heading} id={headingId} />
+          <ol className="card-grid [--card-gap:1.5rem]">
+            {b.items.map((it, i) => (
+              <li key={i} className="blk-card card px-6 py-6 text-center">
+                {stepLabelText(b, it, i, false) ? <p className="blk-accent eyebrow text-xs">{stepLabelText(b, it, i, false)}</p> : null}
+                <h3 className="mt-1.5 text-lg leading-snug font-semibold text-brand-800">{it.title}</h3>
+                {it.text ? <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted">{it.text}</p> : null}
+              </li>
+            ))}
+          </ol>
         </section>
       );
     case "care_flow":
       return (
-        <section aria-labelledby={b.heading ? headingId : undefined} className="mx-auto w-full max-w-6xl px-4 py-14 sm:py-20">
+        <section aria-labelledby={b.heading ? headingId : undefined} className={section}>
           <CareFlow eyebrow={b.eyebrow} heading={b.heading} headingId={headingId}
             items={b.items.map((it, i) => ({ ...it, label: stepLabelText(b, it, i) }))} />
         </section>
@@ -356,14 +531,12 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
             items={b.items.map((it, i) => {
               const media = it.mediaId ? ctx.media.get(it.mediaId) : undefined;
               return (
-                <article key={it.key} className="blk-card flex w-full flex-col overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface-raised text-center">
-                  {media ? <div className="[&_img]:rounded-none"><Picture media={media} sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" /></div> : null}
-                  <div className="flex flex-1 flex-col gap-1 p-5">
-                    {stepLabelText(b, it, i) ? (
-                      <span className="blk-accent text-sm font-semibold tracking-wide text-gold-700 uppercase">{stepLabelText(b, it, i)}</span>
-                    ) : null}
-                    <h3 className="text-lg font-semibold text-brand-800">{it.title}</h3>
-                    {it.text ? <p className="text-sm text-muted">{it.text}</p> : null}
+                <article key={it.key} className="blk-card card flex w-full flex-col p-3 text-center">
+                  {media ? <CardMedia media={media} sizes="(min-width: 1024px) 352px, (min-width: 768px) 50vw, 100vw" /> : null}
+                  <div className="flex flex-1 flex-col px-2 pt-4 pb-2">
+                    {stepLabelText(b, it, i) ? <p className="blk-accent eyebrow text-xs">{stepLabelText(b, it, i)}</p> : null}
+                    <h3 className="mt-1.5 text-lg leading-snug font-semibold text-brand-800">{it.title}</h3>
+                    {it.text ? <p className="mt-2 text-[0.9375rem] leading-relaxed text-muted">{it.text}</p> : null}
                   </div>
                 </article>
               );
@@ -373,8 +546,8 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       );
     case "notice":
       return (
-        <div className={section}>
-          <p role="note" className={`mx-auto max-w-3xl rounded-[var(--radius-card)] border-t-4 p-5 text-center ${b.tone === "important" ? "border-gold-700 bg-gold-100" : "border-brand-500 bg-brand-50"}`}>
+        <div className={`section-tight container-site ${flow}`}>
+          <p role="note" className={`mx-auto max-w-3xl rounded-[var(--radius-card)] border-l-4 px-6 py-5 text-center leading-relaxed sm:text-left ${b.tone === "important" ? "border-gold-700 bg-gold-100" : "border-brand-500 bg-brand-50"}`}>
             {b.text}
           </p>
         </div>
@@ -382,18 +555,46 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
     case "faq_list": {
       const faqs = resolveEntries(b.entryIds, ctx);
       if (faqs.length === 0) return <PreviewNote ctx={ctx}>nenhuma FAQ publicada selecionada.</PreviewNote>;
+      const answer = (f: RenderEntry) => String(f.data.answer ?? "").trim();
+      // Dados estruturados só com o que está publicado (nunca na prévia).
+      const published = ctx.mode === "public" ? faqs.filter((f) => f.published && answer(f)) : [];
       return (
         <section aria-labelledby={headingId} className={section}>
           <Heading text={b.heading ?? "Perguntas frequentes"} id={headingId} />
           {/* Duas colunas no computador; items-start: abrir uma pergunta não estica a vizinha. */}
-          <div className="mx-auto grid max-w-3xl items-start gap-2 lg:max-w-none lg:grid-cols-2 lg:gap-x-6">
+          <div className="mx-auto grid max-w-3xl items-start gap-3 lg:max-w-none lg:grid-cols-2 lg:gap-x-6">
             {faqs.map((f) => (
-              <details key={f.id} className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
-                <summary className="min-h-11 cursor-pointer content-center font-semibold text-brand-800">{f.title}</summary>
-                <p className="mt-2 whitespace-pre-line text-ink">{String(f.data.answer ?? "")}</p>
+              <details key={f.id} className="blk-card card group/faq overflow-hidden open:border-brand-300">
+                <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-left font-semibold text-brand-800 transition-colors hover:bg-brand-50/60 [&::-webkit-details-marker]:hidden">
+                  <span>{f.title}</span>
+                  <span aria-hidden="true" className="blk-accent relative grid size-7 shrink-0 place-items-center rounded-full border border-gold-300 text-gold-700 transition-colors group-open/faq:border-brand-300 group-open/faq:bg-brand-50">
+                    <span className="absolute h-0.5 w-3 rounded-full bg-current" />
+                    <span className="absolute h-3 w-0.5 rounded-full bg-current transition-transform duration-200 group-open/faq:scale-y-0 motion-reduce:transition-none" />
+                  </span>
+                </summary>
+                <div className="border-t border-line px-5 pt-4 pb-5">
+                  <p className="leading-relaxed whitespace-pre-line text-ink">{answer(f)}</p>
+                  {!f.published ? <p className="mt-2 text-xs font-semibold text-gold-700">não publicado</p> : null}
+                </div>
               </details>
             ))}
           </div>
+          {published.length ? (
+            <script
+              type="application/ld+json"
+              dangerouslySetInnerHTML={{
+                __html: jsonLdString({
+                  "@context": "https://schema.org",
+                  "@type": "FAQPage",
+                  mainEntity: published.map((f) => ({
+                    "@type": "Question",
+                    name: f.title,
+                    acceptedAnswer: { "@type": "Answer", text: answer(f) },
+                  })),
+                }),
+              }}
+            />
+          ) : null}
         </section>
       );
     }
@@ -402,32 +603,46 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
     case "testimonial_list": {
       const items = resolveEntries(b.entryIds, ctx);
       if (items.length === 0) return <PreviewNote ctx={ctx}>nenhum item publicado selecionado.</PreviewNote>;
+      const cards = items.map((e) => {
+        if (b.type === "testimonial_list") {
+          return (
+            <li key={e.id} className="blk-card card flex flex-col px-6 py-7 text-center">
+              <figure className="flex flex-1 flex-col">
+                <span aria-hidden="true" className="blk-accent font-display text-5xl leading-none text-gold-500">“</span>
+                <blockquote className="mt-1 flex-1 leading-relaxed text-ink">
+                  <p>{String(e.data.quote ?? "")}</p>
+                </blockquote>
+                {e.data.author_display ? (
+                  <figcaption className="mt-5 border-t border-line pt-4 text-sm font-semibold text-brand-800">{String(e.data.author_display)}</figcaption>
+                ) : null}
+              </figure>
+            </li>
+          );
+        }
+        if (b.type === "team_list") {
+          const photo = typeof e.data.mediaId === "string" ? ctx.media.get(e.data.mediaId) : undefined;
+          return (
+            <MediaCard key={e.id} media={photo} mediaClassName="object-[50%_20%]">
+              <CardTitle>{e.title}</CardTitle>
+              {e.data.role ? <p className="mt-1 text-sm text-muted">{String(e.data.role)}</p> : null}
+              {e.data.registration ? <p className="mt-1 text-xs tracking-wide text-muted">{String(e.data.registration)}</p> : null}
+            </MediaCard>
+          );
+        }
+        return <EntryCard key={e.id} entry={e} ctx={ctx} />;
+      });
       return (
         <section aria-labelledby={b.heading ? headingId : undefined} className={section}>
           <Heading text={b.heading} id={headingId} />
-          <ul className="card-grid">
-            {items.map((e) =>
-              b.type === "testimonial_list" ? (
-                <li key={e.id} className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-5 text-center">
-                  <blockquote className="text-ink">“{String(e.data.quote ?? "")}”</blockquote>
-                  {e.data.author_display ? <p className="mt-2 text-sm text-muted">— {String(e.data.author_display)}</p> : null}
-                </li>
-              ) : b.type === "team_list" ? (
-                <li key={e.id} className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-5 text-center">
-                  {typeof e.data.mediaId === "string" && ctx.media.get(e.data.mediaId) ? (
-                    <Picture media={ctx.media.get(e.data.mediaId)!} sizes="320px" />
-                  ) : null}
-                  <h3 className="mt-3 font-semibold text-brand-800">{e.title}</h3>
-                  {e.data.role ? <p className="text-sm text-muted">{String(e.data.role)}</p> : null}
-                  {e.data.registration ? <p className="text-xs text-muted">{String(e.data.registration)}</p> : null}
-                </li>
-              ) : (
-                <EntryCard key={e.id} entry={e} ctx={ctx} />
-              ),
-            )}
-          </ul>
+          {b.type === "treatment_list" ? (
+            // Listas longas: no máximo 6 cartões e o catálogo completo a um clique.
+            <LimitedGrid items={cards} limit={blockLimit(b)} more={treatmentsHref(b, ctx)} />
+          ) : (
+            <LimitedGrid items={cards} limit={blockLimit(b)}
+              moreLabel={b.type === "team_list" ? "Ver mais profissionais" : "Ver mais depoimentos"} />
+          )}
           {b.type === "testimonial_list" ? (
-            <p className="mt-4 text-center text-sm text-muted">Resultados variam de pessoa para pessoa.</p>
+            <p className="mt-6 text-center text-sm text-muted">Resultados variam de pessoa para pessoa.</p>
           ) : null}
         </section>
       );
@@ -442,10 +657,11 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       return (
         <section aria-labelledby={headingId} className={section}>
           <Heading text={b.heading ?? (b.type === "concern_list" ? "O que você deseja tratar?" : "Categorias")} id={headingId} />
-          <ul className="flex flex-wrap justify-center gap-3">
+          <ul className="mx-auto flex max-w-4xl flex-wrap justify-center gap-3">
             {items.map((t) => (
               <li key={t.id}>
-                <Link href={`${base}${t.slug}`} className="inline-flex min-h-11 items-center rounded-full border border-brand-300 bg-surface-raised px-4 font-semibold text-brand-800 hover:bg-brand-50">
+                <Link href={`${base}${t.slug}`}
+                  className="inline-flex min-h-11 items-center rounded-full border border-brand-300 bg-surface-raised px-5 font-semibold text-brand-800 shadow-[var(--shadow-card)] transition-colors hover:border-brand-700 hover:bg-brand-50">
                   {t.name}
                 </Link>
               </li>
@@ -475,15 +691,15 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
               intervalSeconds={b.intervalSeconds}
               items={items.map((m) => (
                 <ImageLink key={m.id} href={b.links?.[m.id]} className="w-full">
-                  <Picture media={m} sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" />
+                  <Picture media={m} sizes="(min-width: 1024px) 352px, (min-width: 768px) 50vw, 100vw" />
                 </ImageLink>
               ))}
             />
           ) : (
-            <ul className="card-grid [--card-gap:0.75rem]">
+            <ul className="card-grid [--card-gap:1rem]">
               {items.map((m) => (
                 <li key={m.id}>
-                  <ImageLink href={b.links?.[m.id]}><Picture media={m} sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" /></ImageLink>
+                  <ImageLink href={b.links?.[m.id]}><Picture media={m} sizes="(min-width: 1024px) 352px, (min-width: 640px) 50vw, 100vw" /></ImageLink>
                 </li>
               ))}
             </ul>
@@ -495,38 +711,36 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
       const s = ctx.settings;
       const wa = whatsappHref(s);
       const tel = phoneHref(s);
-      const addr = s.address;
-      const addressText = addr
-        ? [addr.street && `${addr.street}${addr.number ? `, ${addr.number}` : ""}`, addr.complement, addr.district, addr.city && `${addr.city}${addr.state ? `/${addr.state}` : ""}`, addr.postal_code]
-            .filter(Boolean).join(" · ")
-        : "";
+      const addressText = formatAddress(s.address, " · ");
       const nothing = !wa && !tel && !addressText && !s.email && !s.hours?.length;
       if (nothing) return <PreviewNote ctx={ctx}>bloco de contato oculto até preencher Configurações públicas.</PreviewNote>;
+      const link = "inline-flex min-h-11 items-center font-semibold text-brand-800 underline decoration-gold-500 decoration-2 underline-offset-4 hover:decoration-brand-700";
       return (
         <section aria-labelledby={headingId} className={section}>
           <Heading text={b.heading ?? "Contato"} id={headingId} />
-          <div className="grid justify-items-center gap-6 text-center md:grid-cols-2">
-            <ul className="flex flex-col items-center gap-3">
-              {wa ? <li><a href={wa} target="_blank" rel="noopener noreferrer" data-cta="whatsapp" className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4">WhatsApp</a></li> : null}
-              {tel ? <li><a href={tel} className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4">Telefone</a></li> : null}
-              {s.email ? <li><a href={`mailto:${s.email}`} className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4">{s.email}</a></li> : null}
-              {addressText ? <li className="text-ink">{addressText}</li> : null}
+          <div className={`mx-auto grid max-w-4xl gap-6 ${s.hours?.length ? "md:grid-cols-2" : ""}`}>
+            <ul className="blk-card card flex flex-col items-center justify-center gap-1 px-6 py-6 text-center">
+              {wa ? <li><a href={wa} target="_blank" rel="noopener noreferrer" data-cta="whatsapp" className={link}>WhatsApp<span className="sr-only"> (abre em nova aba)</span></a></li> : null}
+              {tel ? <li><a href={tel} className={link}>Telefone</a></li> : null}
+              {s.email ? <li><a href={`mailto:${s.email}`} className={link}>{s.email}</a></li> : null}
+              {addressText ? <li className="mt-2 leading-relaxed text-ink">{addressText}</li> : null}
               {b.showMap && s.map_url ? (
-                <li><a href={s.map_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4">Ver no mapa</a></li>
+                <li><a href={s.map_url} target="_blank" rel="noopener noreferrer" className={link}>Ver no mapa<span className="sr-only"> (abre em nova aba)</span></a></li>
               ) : null}
             </ul>
             {s.hours?.length ? (
-              <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-left text-sm">
-                {s.hours.map((h, i) => (
-                  <div key={i} className="contents"><dt className="font-semibold">{h.label}</dt><dd>{h.value}</dd></div>
-                ))}
-              </dl>
+              <div className="blk-card card flex justify-center px-6 py-6">
+                <dl className="grid grid-cols-[auto_auto] content-center gap-x-6 gap-y-2 text-left text-sm">
+                  {s.hours.map((h, i) => (
+                    <div key={i} className="contents"><dt className="font-semibold text-brand-800">{h.label}</dt><dd className="text-ink">{h.value}</dd></div>
+                  ))}
+                </dl>
+              </div>
             ) : null}
           </div>
           {b.showForm ? (
-            <p className="mt-8 text-center">
-              <EvaluationLink target={evaluationTarget(s)} location="contact_block"
-                className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-700 px-6 font-semibold text-white hover:bg-brand-800">
+            <p className="mt-10 text-center">
+              <EvaluationLink target={evaluationTarget(s)} location="contact_block" className="btn btn-primary btn-lg">
                 Solicitar contato
               </EvaluationLink>
             </p>
@@ -537,13 +751,23 @@ function RenderBlock({ block: b, ctx, first, pageHasTitle }: { block: Block; ctx
   }
 }
 
+/** Marcador de lista de benefícios (✓). Decorativo: o texto vem ao lado. */
+function CheckBullet({ tone }: { tone: "solid" | "soft" }) {
+  return (
+    <span aria-hidden="true"
+      className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-sm font-bold ${tone === "solid" ? "bg-vip-900 text-white" : "bg-vip-500/10 text-vip-700"}`}>
+      ✓
+    </span>
+  );
+}
+
 async function ActivePromotionList(props: { heading?: string; limit: number; headingId: string; ctx: RenderContext }) {
   const promos = activePromotions(props.ctx.promotions, await requestNow()).slice(0, props.limit);
   if (promos.length === 0) return <PreviewNote ctx={props.ctx}>nenhuma promoção vigente agora (seção fica oculta).</PreviewNote>;
   return (
     <section aria-labelledby={props.headingId} className={section}>
       <Heading text={props.heading ?? "Promoções"} id={props.headingId} />
-      <ul className="card-grid">
+      <ul className="card-grid [--card-gap:1.5rem]">
         {promos.map((p) => <PromotionCard key={p.entry.id} promotion={p} ctx={props.ctx} />)}
       </ul>
     </section>
@@ -553,20 +777,19 @@ async function ActivePromotionList(props: { heading?: string; limit: number; hea
 export function PromotionCard({ promotion: p, ctx }: { promotion: RenderContext["promotions"][number]; ctx: RenderContext }) {
   const cover = typeof p.entry.data.mediaId === "string" ? ctx.media.get(p.entry.data.mediaId) : undefined;
   return (
-    <li className="blk-card rounded-[var(--radius-card)] border border-line bg-surface-raised p-5 text-center">
-      <Link href={`/promocoes/${p.entry.slug}`} className="block">
-        {cover ? <Picture media={cover} sizes="(min-width: 1024px) 320px, 100vw" /> : null}
-        <h3 className="mt-3 font-semibold text-brand-800">{p.entry.title}</h3>
-        {p.entry.summary ? <p className="mt-1 text-sm text-muted">{p.entry.summary}</p> : null}
-        {p.priceCents !== null ? (
-          <p className="mt-2 text-lg font-bold text-ink">
-            {p.originalPriceCents !== null ? <s className="mr-2 text-sm font-normal text-muted">{formatCents(p.originalPriceCents)}</s> : null}
-            {formatCents(p.priceCents)}
-          </p>
-        ) : null}
-        <p className="mt-1 text-xs text-muted">Consulte as condições.</p>
-      </Link>
-    </li>
+    <MediaCard href={`/promocoes/${p.entry.slug}`} media={cover}>
+      <CardTitle>{p.entry.title}</CardTitle>
+      {p.entry.summary ? <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">{p.entry.summary}</p> : null}
+      {p.priceCents !== null ? (
+        <p className="mt-3 font-display text-xl font-bold text-brand-800">
+          {p.originalPriceCents !== null ? <s className="mr-2 text-sm font-normal text-muted"><span className="sr-only">De </span>{formatCents(p.originalPriceCents)}</s> : null}
+          {p.originalPriceCents !== null ? <span className="sr-only">Por </span> : null}
+          {formatCents(p.priceCents)}
+        </p>
+      ) : null}
+      <p className="mt-1 text-xs text-muted">Consulte as condições.</p>
+      <MoreLink />
+    </MediaCard>
   );
 }
 
