@@ -28,7 +28,7 @@ export async function SiteHeader({ reduced = false }: { reduced?: boolean }) {
         <Link href="/" className="group flex min-h-11 shrink-0 items-center gap-2.5 rounded-full" aria-label={`${name} — página inicial`}>
           <Logo size={56} priority alt="" className="size-12 sm:size-[3.25rem]" />
           {/* "Innovip" fixo (marca), não o nome do CMS, que pode ter sufixos. */}
-          <span aria-hidden="true" className="hidden font-display text-lg font-bold tracking-[0.08em] text-brand-800 uppercase sm:block md:hidden lg:block">
+          <span aria-hidden="true" className="font-display text-base font-bold tracking-[0.08em] text-brand-800 uppercase sm:text-lg md:hidden lg:block">
             Innovip
           </span>
         </Link>

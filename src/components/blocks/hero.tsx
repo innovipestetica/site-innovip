@@ -220,7 +220,7 @@ function HeroApp({ ctx, media, imageLink, priority }: { ctx: RenderContext; medi
       </div>
       {/* Cartão flutuante (decorativo; repete o canal de agendamento). */}
       {evaluation?.mode === "whatsapp" ? (
-        <div aria-hidden="true" className="glass absolute top-16 -left-14 hidden items-center gap-2.5 rounded-2xl px-3.5 py-2.5 shadow-[var(--shadow-float)] xl:flex">
+        <div aria-hidden="true" className="glass absolute -bottom-8 -left-12 hidden items-center gap-2.5 rounded-2xl px-3.5 py-2.5 shadow-[var(--shadow-float)] xl:flex">
           <span className="grid size-8 place-items-center rounded-full bg-brand-700 text-white"><WhatsappIcon className="size-4" /></span>
           <span className="text-xs leading-tight font-semibold text-brand-800">Agendamento<br /><span className="font-medium text-muted">pelo WhatsApp</span></span>
         </div>
