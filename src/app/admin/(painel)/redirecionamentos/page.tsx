@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabasePrivilegedClient } from "@/lib/supabase/privileged";
 import { listMediaOptions } from "@/lib/cms/admin-data";
 import { AdminMain, EmptyState, PageHeader, formatDateTime } from "@/components/admin/ui";
+import { MediaLibraryProvider } from "@/components/admin/media/media-library";
 import { AddRedirectForm, DeleteRedirectButton, RedirectPreviewForm } from "./redirect-controls";
 
 export const metadata: Metadata = { title: "Redirecionamentos" };
@@ -62,6 +63,8 @@ async function Redirects() {
           </div>
         ) : <p className="mt-5 text-sm text-muted">Nenhum acesso registrado ainda.</p>}
       </section>
+      {/* Biblioteca compartilhada: imagem enviada num formulário aparece nos outros. */}
+      <MediaLibraryProvider initial={mediaOptions}>
       <AddRedirectForm mediaOptions={mediaOptions} />
       {data.length === 0 ? (
         <EmptyState>Nenhum redirecionamento.</EmptyState>
@@ -78,6 +81,7 @@ async function Redirects() {
           ))}
         </ul>
       )}
+      </MediaLibraryProvider>
     </div>
   );
 }

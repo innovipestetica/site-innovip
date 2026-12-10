@@ -271,13 +271,13 @@ export const BLOCK_META: Record<BlockType, { label: string; help: string }> = {
     help: "Vários banners que passam sozinhos (com pausa) ou pelas setas. Não coloque texto importante só dentro da imagem e não deixe informação essencial apenas no carrossel.",
   },
   rich_text: { label: "Texto", help: "Parágrafos, subtítulos, listas e links." },
-  image: { label: "Imagem", help: "Uma imagem da biblioteca de Mídia." },
+  image: { label: "Imagem", help: "Uma imagem (escolha na biblioteca ou envie na hora)." },
   cta: { label: "Chamada para ação", help: "Convite com um botão (avaliação, WhatsApp ou link)." },
   features: { label: "Diferenciais", help: "Itens curtos e verificáveis." },
   steps: { label: "Passo a passo", help: "Como funciona, em etapas." },
   steps_carousel: {
     label: "Passo a passo com imagens (carrossel)",
-    help: "Etapas com imagem, 3 por vez, passando sozinhas (com pausa) ou pelas setas, na ordem cadastrada.",
+    help: "Itens com imagem, na ordem cadastrada. Até 6: grade em destaque (a 1ª imagem fica grande). Mais de 6: carrossel, 3 por vez.",
   },
   care_flow: {
     label: "Fluxo do atendimento",
@@ -291,7 +291,7 @@ export const BLOCK_META: Record<BlockType, { label: string; help: string }> = {
   promotion_list: { label: "Promoções vigentes", help: "Mostra só promoções dentro do prazo." },
   testimonial_list: { label: "Depoimentos", help: "Somente depoimentos com autorização registrada." },
   team_list: { label: "Equipe", help: "Escolha profissionais publicados." },
-  gallery: { label: "Galeria", help: "Várias imagens da biblioteca de Mídia." },
+  gallery: { label: "Galeria", help: "Várias imagens (escolha na biblioteca ou envie na hora)." },
   contact: { label: "Contato", help: "Canais, mapa (com consentimento) e formulário." },
 };
 

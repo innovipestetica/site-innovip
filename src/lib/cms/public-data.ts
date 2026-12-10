@@ -262,7 +262,9 @@ async function getEntriesByIds(ids: string[]): Promise<RenderEntry[]> {
   if (error) throw new Error(`getEntriesByIds: ${error.code}`);
   return (data ?? []).flatMap((row) => {
     const e = toPublished(row);
-    return e ? [{ id: e.id, type: e.type, slug: e.slug, title: e.title, summary: e.summary, data: e.data, published: true }] : [];
+    if (!e) return [];
+    const categoryIds = e.treatment?.categoryIds;
+    return [{ id: e.id, type: e.type, slug: e.slug, title: e.title, summary: e.summary, data: e.data, published: true, ...(categoryIds?.length ? { categoryIds } : {}) }];
   });
 }
 

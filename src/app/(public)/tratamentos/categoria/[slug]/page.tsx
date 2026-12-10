@@ -1,5 +1,6 @@
+import Link from "next/link";
 import type { Metadata } from "next";
-import { Breadcrumbs } from "@/components/site/page-parts";
+import { Breadcrumbs, PageIntro } from "@/components/site/page-parts";
 import { TreatmentGrid } from "@/components/site/treatment-grid";
 import { getPublicTaxonomies, listPublished } from "@/lib/cms/public-data";
 import { contextForCards } from "@/lib/cms/public-media";
@@ -46,12 +47,13 @@ export default async function CategoryPage({ params }: PageProps<"/tratamentos/c
           { label: data.category.name, href: `/tratamentos/categoria/${slug}` },
         ]}
       />
-      <div className="mx-auto w-full max-w-5xl px-4 py-6">
-        <h1 className="text-center text-3xl font-bold text-brand-800 sm:text-5xl">{data.category.name}</h1>
-        {data.category.description ? <p className="mx-auto mt-3 max-w-2xl text-center text-lg text-muted">{data.category.description}</p> : null}
-        <div className="mt-8">
-          <TreatmentGrid items={data.items} media={ctx.media} />
-        </div>
+      <PageIntro eyebrow="Tratamentos" title={data.category.name} summary={data.category.description} />
+      <div className="container-site section-tight">
+        <TreatmentGrid items={data.items} media={ctx.media} headingLevel="h2" />
+        <p className="mt-10 text-sm text-muted">
+          A indicação depende de avaliação individual.{" "}
+          <Link href="/tratamentos" className="font-semibold text-brand-800 underline underline-offset-4">Ver todos os tratamentos</Link>
+        </p>
       </div>
     </main>
   );

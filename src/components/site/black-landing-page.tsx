@@ -166,38 +166,24 @@ export async function BlackLandingPage({ slug = "black" }: { slug?: string }) {
       data: editablePage.data,
     }) : undefined;
 
+  // Blocos com seção própria nesta landing: o PRIMEIRO de cada tipo. Os demais
+  // (e os de outros tipos, inclusive care_flow) passam pelo RenderBlocks.
+  // A ordem é a do painel; só o destaque (hero, com logo e h1) fica sempre no topo.
   const hero = editablePage?.blocks.find((block) => block.type === "hero");
   const features = editablePage?.blocks.find((block) => block.type === "features");
   const story = editablePage?.blocks.find(
     (block): block is Extract<Block, { type: "rich_text" }> => block.type === "rich_text" && !block.youtubeUrl,
   );
   const editableSteps = editablePage?.blocks.find((block) => block.type === "steps");
-  const editableFaqs = editablePage?.blocks.find((block) => block.type === "care_flow");
   const finalCta = editablePage?.blocks.find(
     (block): block is Extract<Block, { type: "cta" }> => block.type === "cta" && (block.variant === undefined || block.variant === "default"),
   );
-  const videos = editablePage?.blocks.filter(
-    (block): block is Extract<Block, { type: "rich_text" }> => block.type === "rich_text" && !!block.youtubeUrl,
-  ) ?? [];
-  const customBlockIds = new Set([
-    hero?.id,
-    features?.id,
-    story?.id,
-    editableSteps?.id,
-    editableFaqs?.id,
-    finalCta?.id,
-    ...videos.map((video) => video.id),
-  ].filter((id): id is string => !!id));
-  const additionalBlocks = editablePage?.blocks.filter((block) => !customBlockIds.has(block.id)) ?? [];
   const liveBenefits = features?.type === "features"
     ? features.items.map((item, index) => ({ ...item, icon: item.icon ?? benefits[index]?.icon ?? "care" as const }))
     : benefits;
   const liveSteps = editableSteps?.type === "steps"
     ? editableSteps.items.map((item, index) => ({ number: item.label || String(index + 1).padStart(2, "0"), title: item.title, text: item.text || "" }))
     : steps;
-  const liveFaqs = editableFaqs?.type === "care_flow"
-    ? editableFaqs.items.map((item) => ({ question: item.title, answer: item.text || "" }))
-    : faqs;
   const backgroundUrl = (mediaId: string | undefined, fallback: string) => {
     const media = mediaId && ctx ? ctx.media.get(mediaId) : undefined;
     return media?.sources.at(-1)?.url ?? fallback;
@@ -223,158 +209,205 @@ export async function BlackLandingPage({ slug = "black" }: { slug?: string }) {
       })
     : [];
 
+  const heroSection = (
+    <section className={styles.hero} aria-labelledby="vip-title">
+      <Image
+        src={heroBackground}
+        alt=""
+        fill
+        priority
+        sizes="100vw"
+        className={styles.backgroundImage}
+        style={{ objectPosition: hero?.backdrop?.position ?? "center" }}
+        unoptimized={heroBackground.startsWith("http")}
+      />
+      <div className={styles.heroShade} style={{ opacity: hero?.backdrop ? hero.backdrop.overlay / 100 : 1 }} />
+      <div className={styles.heroInner}>
+        <Link href="/" className={styles.logoLink} aria-label="Innovip — página inicial">
+          {logoMedia && logoSource ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoSource.url} srcSet={logoMedia.sources.map((source) => `${source.url} ${source.width}w`).join(", ")}
+              sizes="86px" alt={logoMedia.alt || "Innovip"} width={logoMedia.width ?? 86} height={logoMedia.height ?? 86}
+              className={`${styles.logo} ${styles.customLogo}`} loading="eager" decoding="async" />
+          ) : <Logo size={86} priority className={styles.logo} />}
+        </Link>
+        <div className={styles.heroCopy}>
+          <p className={styles.eyebrow}>{pageText("heroEyebrow", "Experiências que começam antes")}</p>
+          {heroMarkMedia && heroMarkSource ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={heroMarkSource.url} srcSet={heroMarkMedia.sources.map((source) => `${source.url} ${source.width}w`).join(", ")}
+              sizes="(max-width: 760px) 220px, 320px" alt={heroMarkMedia.alt || ""}
+              width={heroMarkMedia.width ?? undefined} height={heroMarkMedia.height ?? undefined}
+              className={styles.heroMark} loading="eager" decoding="async" />
+          ) : null}
+          <h1 id="vip-title"><ColoredTitle text={hero?.heading} fallback={<>Seu acesso a uma experiência <em>mais exclusiva.</em></>} /></h1>
+          <p className={styles.heroText}>
+            {hero?.subheading ?? "Entre para a lista VIP da Innovip e receba novidades e condições especiais em primeira mão."}
+          </p>
+          <CtaLink className={styles.primaryButton} location="vip_hero" action={hero?.primary}>
+            {hero?.primary?.label ?? "Entrar para a lista VIP"}
+          </CtaLink>
+        </div>
+      </div>
+    </section>
+  );
+
+  const benefitsSection = (
+    <section key="benefits" className={styles.benefits} aria-labelledby="benefits-title">
+      <div className={styles.container}>
+        <SectionLabel>{pageText("benefitsLabel", "Benefícios da lista")}</SectionLabel>
+        <h2 id="benefits-title"><ColoredTitle text={features?.heading} fallback="Um cuidado pensado para estar mais perto." /></h2>
+        <div className={`${styles.benefitGrid} ${liveBenefits.length === 4 ? styles.benefitGridFour : ""}`}>
+          {liveBenefits.map((benefit) => (
+            <article key={benefit.title}>
+              <div className={styles.iconWrap}>
+                {benefit.iconMediaId && ctx?.media.get(benefit.iconMediaId)?.sources.at(-1)?.url ? (
+                  <Image src={ctx.media.get(benefit.iconMediaId)!.sources.at(-1)!.url} alt="" width={40} height={40} />
+                ) : <Icon name={benefit.icon} />}
+              </div>
+              <h3>{benefit.title}</h3>
+              <span className={styles.accentRule} aria-hidden="true" />
+              <p>{benefit.text}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+
+  const storySection = (
+    <section key="story" className={styles.story} aria-labelledby="story-title">
+      <Image
+        src={storyBackground}
+        alt=""
+        fill
+        sizes="100vw"
+        className={styles.backgroundImage}
+        style={{ objectPosition: story?.backdrop?.position ?? "center" }}
+        unoptimized={storyBackground.startsWith("http")}
+      />
+      <div className={styles.storyShade} style={{ opacity: story?.backdrop ? story.backdrop.overlay / 100 : 1 }} />
+      <div className={`${styles.container} ${styles.storyGrid}`}>
+        <div>
+          <p className={styles.eyebrow}>{pageText("storyEyebrow", "Uma experiência em outro nível")}</p>
+          <span className={styles.accentRule} aria-hidden="true" />
+          <h2 id="story-title"><ColoredTitle text={story?.heading} fallback="Mais que acesso. Um convite para viver a Innovip." /></h2>
+        </div>
+        {storySlides.length ? (
+          <SingleImageCarousel slides={storySlides} autoplay={story?.carouselAutoplay ?? true}
+            intervalSeconds={story?.carouselIntervalSeconds ?? 5} className={styles.storyCarousel} />
+        ) : (
+          <p className={styles.storyText}>
+            {story?.type === "rich_text" ? richTextToPlain(story.body) : "A lista VIP aproxima você do universo Innovip: um espaço de cuidado, atenção e escolhas feitas com intenção. Sem promessas exageradas, apenas uma forma mais próxima de acompanhar o que preparamos."}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+
+  const stepsSection = (
+    <section key="steps" className={styles.steps} aria-labelledby="steps-title">
+      <div className={styles.container}>
+        <SectionLabel>{pageText("stepsLabel", "Como funciona")}</SectionLabel>
+        <h2 id="steps-title"><ColoredTitle text={editableSteps?.heading} fallback="Três passos para ficar mais perto." /></h2>
+        <ol className={styles.stepGrid}>
+          {liveSteps.map((step) => (
+            <li key={step.number}>
+              <span className={styles.stepNumber}>{step.number}</span>
+              <span className={styles.accentRule} aria-hidden="true" />
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+
+  const videoSection = (video: Extract<Block, { type: "rich_text" }>) => (
+    <section key={video.id} className={styles.videoSection}>
+      {video.heading ? <h2><ColoredTitle text={video.heading} fallback={video.heading} /></h2> : null}
+      <YoutubeVideo url={video.youtubeUrl!} title={video.heading} aspect={video.youtubeAspect} />
+    </section>
+  );
+
+  // FAQ fixo: só no modelo padrão (sem página publicada no CMS). Nas páginas
+  // do CMS, perguntas frequentes vêm do bloco "Perguntas frequentes" e o
+  // "Fluxo do atendimento" (care_flow) aparece como fluxo, não como FAQ.
+  const faqSection = (
+    <section key="faq" className={styles.faq} aria-labelledby="faq-title">
+      <div className={styles.faqInner}>
+        <SectionLabel light>{pageText("faqLabel", "Perguntas frequentes")}</SectionLabel>
+        <h2 id="faq-title">Tudo o que você precisa saber.</h2>
+        <div className={styles.faqList}>
+          {faqs.map((faq) => (
+            <details key={faq.question}>
+              <summary>
+                <span>{faq.question}</span>
+                <span className={styles.plus} aria-hidden="true" />
+              </summary>
+              <p>{faq.answer}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+
+  const finalSection = (
+    <section key="final" className={styles.finalCta} aria-labelledby="final-cta-title">
+      <div className={styles.finalCtaGlow} />
+      <div className={styles.finalCtaInner}>
+        <SectionLabel light>{pageText("footerEyebrow", "Seu próximo passo")}</SectionLabel>
+        <h2 id="final-cta-title"><ColoredTitle text={finalCta?.heading} fallback={<>Entre para a <em>lista VIP</em>.</>} /></h2>
+        <p>{finalCta?.text ?? "Fale com a equipe e seja uma das primeiras pessoas a acompanhar nossas novidades."}</p>
+        <CtaLink className={styles.primaryButton} location="vip_footer" action={finalCta?.action}>
+          {finalCta?.action.label ?? "Quero entrar para a lista"}
+        </CtaLink>
+        <small>{pageText("footerNote", "Innovip Clínica de Estética · Atendimento individual e responsável.")}</small>
+      </div>
+    </section>
+  );
+
+  /**
+   * Corpo na ordem do painel. Blocos sem seção própria são agrupados em
+   * sequência e renderizados pelo RenderBlocks (pageHasTitle: o h1 está no hero).
+   */
+  const body: React.ReactNode[] = [];
+  if (editablePage && ctx) {
+    let run: Block[] = [];
+    const flush = () => {
+      if (!run.length) return;
+      body.push(<RenderBlocks key={`blocos-${run[0]!.id}`} blocks={run} ctx={ctx} pageHasTitle />);
+      run = [];
+    };
+    for (const block of editablePage.blocks) {
+      if (block.id === hero?.id) continue;
+      let section: React.ReactNode = null;
+      if (block.id === features?.id) section = benefitsSection;
+      else if (block.id === story?.id) section = storySection;
+      else if (block.id === editableSteps?.id) section = stepsSection;
+      else if (block.id === finalCta?.id) section = finalSection;
+      else if (block.type === "rich_text" && block.youtubeUrl) section = videoSection(block);
+      if (section) {
+        flush();
+        body.push(section);
+      } else {
+        run.push(block);
+      }
+    }
+    flush();
+  } else {
+    body.push(benefitsSection, storySection, stepsSection, faqSection, finalSection);
+  }
+
   return (
     <>
       {hasLavieenPixel ? <LavieenMetaPixel /> : null}
       <main id="conteudo" className={styles.page} {...pageAttrs("landing")}>
-      <section className={styles.hero} aria-labelledby="vip-title">
-        <Image
-          src={heroBackground}
-          alt=""
-          fill
-          priority
-          sizes="100vw"
-          className={styles.backgroundImage}
-          style={{ objectPosition: hero?.backdrop?.position ?? "center" }}
-          unoptimized={heroBackground.startsWith("http")}
-        />
-        <div className={styles.heroShade} style={{ opacity: hero?.backdrop ? hero.backdrop.overlay / 100 : 1 }} />
-        <div className={styles.heroInner}>
-          <Link href="/" className={styles.logoLink} aria-label="Innovip — página inicial">
-            {logoMedia && logoSource ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logoSource.url} srcSet={logoMedia.sources.map((source) => `${source.url} ${source.width}w`).join(", ")}
-                sizes="86px" alt={logoMedia.alt || "Innovip"} width={logoMedia.width ?? 86} height={logoMedia.height ?? 86}
-                className={`${styles.logo} ${styles.customLogo}`} loading="eager" decoding="async" />
-            ) : <Logo size={86} priority className={styles.logo} />}
-          </Link>
-          <div className={styles.heroCopy}>
-            <p className={styles.eyebrow}>{pageText("heroEyebrow", "Experiências que começam antes")}</p>
-            {heroMarkMedia && heroMarkSource ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={heroMarkSource.url} srcSet={heroMarkMedia.sources.map((source) => `${source.url} ${source.width}w`).join(", ")}
-                sizes="(max-width: 760px) 220px, 320px" alt={heroMarkMedia.alt || ""}
-                width={heroMarkMedia.width ?? undefined} height={heroMarkMedia.height ?? undefined}
-                className={styles.heroMark} loading="eager" decoding="async" />
-            ) : null}
-            <h1 id="vip-title"><ColoredTitle text={hero?.heading} fallback={<>Seu acesso a uma experiência <em>mais exclusiva.</em></>} /></h1>
-            <p className={styles.heroText}>
-              {hero?.subheading ?? "Entre para a lista VIP da Innovip e receba novidades e condições especiais em primeira mão."}
-            </p>
-            <CtaLink className={styles.primaryButton} location="vip_hero" action={hero?.primary}>
-              {hero?.primary?.label ?? "Entrar para a lista VIP"}
-            </CtaLink>
-          </div>
-        </div>
-      </section>
-
-      {!editablePage || features ? <section className={styles.benefits} aria-labelledby="benefits-title">
-        <div className={styles.container}>
-          <SectionLabel>{pageText("benefitsLabel", "Benefícios da lista")}</SectionLabel>
-          <h2 id="benefits-title"><ColoredTitle text={features?.heading} fallback="Um cuidado pensado para estar mais perto." /></h2>
-          <div className={`${styles.benefitGrid} ${liveBenefits.length === 4 ? styles.benefitGridFour : ""}`}>
-            {liveBenefits.map((benefit) => (
-              <article key={benefit.title}>
-                <div className={styles.iconWrap}>
-                  {benefit.iconMediaId && ctx?.media.get(benefit.iconMediaId)?.sources.at(-1)?.url ? (
-                    <Image src={ctx.media.get(benefit.iconMediaId)!.sources.at(-1)!.url} alt="" width={40} height={40} />
-                  ) : <Icon name={benefit.icon} />}
-                </div>
-                <h3>{benefit.title}</h3>
-                <span className={styles.accentRule} aria-hidden="true" />
-                <p>{benefit.text}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section> : null}
-
-      {!editablePage || story ? <section className={styles.story} aria-labelledby="story-title">
-        <Image
-          src={storyBackground}
-          alt=""
-          fill
-          sizes="100vw"
-          className={styles.backgroundImage}
-          style={{ objectPosition: story?.backdrop?.position ?? "center" }}
-          unoptimized={storyBackground.startsWith("http")}
-        />
-        <div className={styles.storyShade} style={{ opacity: story?.backdrop ? story.backdrop.overlay / 100 : 1 }} />
-        <div className={`${styles.container} ${styles.storyGrid}`}>
-          <div>
-            <p className={styles.eyebrow}>{pageText("storyEyebrow", "Uma experiência em outro nível")}</p>
-            <span className={styles.accentRule} aria-hidden="true" />
-            <h2 id="story-title"><ColoredTitle text={story?.heading} fallback="Mais que acesso. Um convite para viver a Innovip." /></h2>
-          </div>
-          {storySlides.length ? (
-            <SingleImageCarousel slides={storySlides} autoplay={story?.carouselAutoplay ?? true}
-              intervalSeconds={story?.carouselIntervalSeconds ?? 5} className={styles.storyCarousel} />
-          ) : (
-            <p className={styles.storyText}>
-              {story?.type === "rich_text" ? richTextToPlain(story.body) : "A lista VIP aproxima você do universo Innovip: um espaço de cuidado, atenção e escolhas feitas com intenção. Sem promessas exageradas, apenas uma forma mais próxima de acompanhar o que preparamos."}
-            </p>
-          )}
-        </div>
-      </section> : null}
-
-      {!editablePage || editableSteps ? <section className={styles.steps} aria-labelledby="steps-title">
-        <div className={styles.container}>
-          <SectionLabel>{pageText("stepsLabel", "Como funciona")}</SectionLabel>
-          <h2 id="steps-title"><ColoredTitle text={editableSteps?.heading} fallback="Três passos para ficar mais perto." /></h2>
-          <ol className={styles.stepGrid}>
-            {liveSteps.map((step) => (
-              <li key={step.number}>
-                <span className={styles.stepNumber}>{step.number}</span>
-                <span className={styles.accentRule} aria-hidden="true" />
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section> : null}
-
-      {videos.map((video) => (
-        <section key={video.id} className={styles.videoSection}>
-          {video.heading ? <h2><ColoredTitle text={video.heading} fallback={video.heading} /></h2> : null}
-          <YoutubeVideo url={video.youtubeUrl!} title={video.heading} aspect={video.youtubeAspect} />
-        </section>
-      ))}
-
-      {ctx && additionalBlocks.length ? <RenderBlocks blocks={additionalBlocks} ctx={ctx} /> : null}
-
-      {!editablePage || editableFaqs ? <section className={styles.faq} aria-labelledby="faq-title">
-        <div className={styles.faqInner}>
-          <SectionLabel light>{pageText("faqLabel", "Perguntas frequentes")}</SectionLabel>
-          <h2 id="faq-title"><ColoredTitle text={editableFaqs?.heading} fallback="Tudo o que você precisa saber." /></h2>
-          <div className={styles.faqList}>
-            {liveFaqs.map((faq) => (
-              <details key={faq.question}>
-                <summary>
-                  <span>{faq.question}</span>
-                  <span className={styles.plus} aria-hidden="true" />
-                </summary>
-                <p>{faq.answer}</p>
-              </details>
-            ))}
-          </div>
-        </div>
-      </section> : null}
-
-      {!editablePage || finalCta ? <footer className={styles.finalCta}>
-        <div className={styles.finalCtaGlow} />
-        <div className={styles.finalCtaInner}>
-          <SectionLabel light>{pageText("footerEyebrow", "Seu próximo passo")}</SectionLabel>
-          <h2><ColoredTitle text={finalCta?.heading} fallback={<>Entre para a <em>lista VIP</em>.</>} /></h2>
-          <p>{finalCta?.text ?? "Fale com a equipe e seja uma das primeiras pessoas a acompanhar nossas novidades."}</p>
-          <CtaLink className={styles.primaryButton} location="vip_footer" action={finalCta?.action}>
-            {finalCta?.action.label ?? "Quero entrar para a lista"}
-          </CtaLink>
-          <small>{pageText("footerNote", "Innovip Clínica de Estética · Atendimento individual e responsável.")}</small>
-        </div>
-      </footer> : null}
+        {heroSection}
+        {body}
       </main>
     </>
   );
 }
-

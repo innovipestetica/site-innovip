@@ -39,4 +39,19 @@ describe("metadados", () => {
     });
     expect(buildMetadata({ title: "Limpeza de pele", path: "/x" }).title).toBe("Limpeza de pele");
   });
+
+  it("compartilhamento: siteName, cartão grande e imagem padrão 1200x630 sem imagem própria", () => {
+    const meta = buildMetadata({ title: "Limpeza de pele", path: "/x" });
+    expect(meta.openGraph).toMatchObject({ siteName: "Innovip", images: [{ url: "/opengraph-image", width: 1200, height: 630 }] });
+    expect(meta.twitter).toMatchObject({ card: "summary_large_image" });
+  });
+
+  it("imagem própria leva largura e altura proporcional", () => {
+    const meta = buildMetadata({
+      title: "Promo",
+      path: "/p",
+      image: { id: "1", alt: "Foto", width: 2000, height: 1000, sources: [{ url: "https://cdn/x-640.webp", width: 640 }, { url: "https://cdn/x-1600.webp", width: 1600 }] },
+    });
+    expect(meta.openGraph).toMatchObject({ images: [{ url: "https://cdn/x-1600.webp", width: 1600, height: 800, alt: "Foto" }] });
+  });
 });

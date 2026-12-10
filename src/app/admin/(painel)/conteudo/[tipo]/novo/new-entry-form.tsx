@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Alert, Field, buttonPrimary } from "@/components/ui/form";
 import { useHydrated } from "@/components/ui/use-hydrated";
 import { slugify, type ContentType } from "@/lib/cms/content-types";
+import { normalizeSlugInput } from "@/lib/admin/autofill";
 import { createEntryAction } from "../../actions";
 
 export function NewEntryForm({
@@ -29,7 +30,7 @@ export function NewEntryForm({
     event.preventDefault();
     setPending(true);
     setFormError(null);
-    const result = await createEntryAction({ type, title, slug });
+    const result = await createEntryAction({ type, title, slug: type === "home" ? slug : slugify(slug) });
     if (!result.ok) {
       setPending(false);
       setFormError(result.message);
@@ -61,11 +62,11 @@ export function NewEntryForm({
           value={slug}
           maxLength={120}
           required
-          hint={prefix ? `Ficará em ${prefix}${slug || "…"}` : "Identificador interno (este tipo não tem página própria)."}
+          hint={`${prefix ? `Ficará em ${prefix}${slug || "…"}` : "Identificador interno (este tipo não tem página própria)."} Gerado a partir do título; sem acentos e em minúsculas.`}
           error={errors.slug}
           onChange={(e) => {
             setSlugTouched(true);
-            setSlug(e.target.value.toLowerCase());
+            setSlug(normalizeSlugInput(e.target.value));
           }}
         />
       ) : null}

@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { parseVariants, PRIVATE_BUCKET, publicObjectUrl } from "@/lib/cms/media-urls";
 import { AdminMain, EmptyState, PageHeader } from "@/components/admin/ui";
-import { MediaCard, Uploader } from "./media-controls";
+import { MediaGrid, Uploader } from "./media-controls";
 
 export const metadata: Metadata = { title: "Mídia" };
 
@@ -26,6 +26,7 @@ async function Media({ searchParams }: { searchParams: PageProps<"/admin/midia">
   await requireAdmin();
   const sp = await searchParams;
   const showArchived = sp.arquivadas === "1";
+  const missingAlt = sp["sem-texto"] === "1";
   const supabase = await createSupabaseServerClient();
 
   let query = supabase
@@ -83,27 +84,25 @@ async function Media({ searchParams }: { searchParams: PageProps<"/admin/midia">
         </a>
       </p>
       {assets.length === 0 ? (
-        <EmptyState>{showArchived ? "Nenhuma imagem arquivada." : "Nenhuma imagem enviada ainda."}</EmptyState>
+        <EmptyState>{showArchived ? "Nenhuma imagem arquivada." : "Nenhuma imagem enviada ainda. Arraste as primeiras para a área acima."}</EmptyState>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {assets.map((a) => (
-            <MediaCard
-              key={`${a.id}:${a.revision}:${a.status}`}
-              asset={{
-                id: a.id,
-                status: a.status,
-                alt: a.alt ?? "",
-                width: a.width,
-                height: a.height,
-                sizeBytes: a.size_bytes,
-                revision: a.revision,
-                createdAt: a.created_at,
-              }}
-              thumbUrl={thumbs.get(a.id) ?? null}
-              usedIn={[...(usage.get(a.id) ?? [])]}
-            />
-          ))}
-        </ul>
+        <MediaGrid
+          initialMissingAlt={missingAlt}
+          items={assets.map((a) => ({
+            asset: {
+              id: a.id,
+              status: a.status,
+              alt: a.alt ?? "",
+              width: a.width,
+              height: a.height,
+              sizeBytes: a.size_bytes,
+              revision: a.revision,
+              createdAt: a.created_at,
+            },
+            thumbUrl: thumbs.get(a.id) ?? null,
+            usedIn: [...(usage.get(a.id) ?? [])],
+          }))}
+        />
       )}
     </div>
   );

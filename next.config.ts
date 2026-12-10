@@ -56,7 +56,7 @@ function contentSecurityPolicy(): string {
     "default-src": ["'self'"],
     "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : []), ...tr.script],
     "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "data:", "blob:", ...(sb ? [sb.http] : []), ...tr.img],
+    "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com", ...(sb ? [sb.http] : []), ...tr.img],
     "font-src": ["'self'"],
     "connect-src": ["'self'", ...(sb ? [sb.http, sb.ws] : []), ...tr.connect],
     "frame-src": ["https://www.youtube.com", "https://www.youtube-nocookie.com", ...tr.frame],

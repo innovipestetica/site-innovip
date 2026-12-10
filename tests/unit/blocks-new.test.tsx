@@ -58,13 +58,22 @@ describe("fluxo do atendimento", () => {
 });
 
 describe("passo a passo com imagens e galeria", () => {
-  it("passo a passo em carrossel com imagem por etapa", () => {
+  it("passo a passo com imagens: até 6 itens em bento (sem JS); mais que isso, carrossel", () => {
     const items = [1, 2, 3, 4].map((n) => ({ key: `s0000${n}`, title: `Etapa ${n}`, mediaId: n === 1 ? A : undefined }));
     expect(ok({ type: "steps_carousel", items })).toBe(true);
     const out = html({ type: "steps_carousel", heading: "Como é", items, autoplay: true, intervalSeconds: 5 });
-    expect(out).toContain('aria-roledescription="carrossel"');
-    expect(out.match(/aria-roledescription="item"/g)).toHaveLength(4);
+    expect(out).toContain('class="bento" data-count="4"');
+    expect(out).not.toContain('aria-roledescription="carrossel"');
+    expect(out.match(/<li /g)).toHaveLength(4);
     expect(out).toContain("https://cdn.test/a.webp");
+    // Etapas com etiqueta: lista ordenada; foto do 1º item no cartão grande com texto branco garantido.
+    expect(out).toContain("<ol");
+    expect(out).toContain("on-media");
+
+    const many = Array.from({ length: 7 }, (_, i) => ({ key: `s0000${i + 1}`, title: `Etapa ${i + 1}` }));
+    const carousel = html({ type: "steps_carousel", items: many, autoplay: true, intervalSeconds: 5 });
+    expect(carousel).toContain('aria-roledescription="carrossel"');
+    expect(carousel.match(/aria-roledescription="item"/g)).toHaveLength(7);
   });
 
   it("galeria em grade centraliza (card-grid) e em carrossel usa o carrossel", () => {
@@ -99,11 +108,13 @@ describe("etiqueta das etapas", () => {
 });
 
 describe("perguntas frequentes", () => {
-  it("duas colunas no computador", () => {
+  it("lista única estilo ajustes: um cartão com divisórias e chevron que gira", () => {
     const F = "aaaaaaaa-1111-4222-8333-444444444444";
     const faqCtx = { ...ctx, entries: new Map([[F, { id: F, type: "faq", slug: "x", title: "Dói?", summary: null, data: { answer: "Pouco." }, published: true }]]) } as unknown as RenderContext;
     const out = renderToStaticMarkup(<RenderBlocks blocks={[{ id: "abcdef1", type: "faq_list", entryIds: [F] } as Block]} ctx={faqCtx} />);
-    expect(out).toContain("lg:grid-cols-2");
+    expect(out).toMatch(/class="blk-card card [^"]*divide-y/);
+    expect(out).toContain("group-open/faq:rotate-180");
+    expect(out).toContain("<details");
     expect(out).toContain("Dói?");
   });
 });
@@ -134,5 +145,108 @@ describe("títulos dos cartões com cor própria", () => {
     expect(out).toContain('data-card-heading=""');
     const fixed = { background: "#2b6b59", card: "#e5c88b", heading: "#f6edda", cardHeading: "#183f35", accent: "#183f35", text: "#1e2b27" };
     expect(styleWarnings(fixed).filter((w) => w.includes("sobre os cartões"))).toHaveLength(0);
+  });
+});
+
+describe("refino visual (2026-12)", () => {
+  const entry = (i: number, type = "treatment") => {
+    const id = `aaaaaaaa-1111-4222-8333-${String(i).padStart(12, "0")}`;
+    return [id, { id, type, slug: `t-${i}`, title: `Tratamento ${i}`, summary: null, data: {}, published: true }] as const;
+  };
+  const many = Array.from({ length: 9 }, (_, i) => entry(i + 1));
+  const listCtx = { ...ctx, entries: new Map(many) } as unknown as RenderContext;
+  const render = (block: object, c = listCtx) => renderToStaticMarkup(<RenderBlocks blocks={[{ id: "abcdef1", ...block } as Block]} ctx={c} />);
+
+  it("lista de tratamentos mostra no máximo 6 e leva ao catálogo, sem JS", () => {
+    const out = render({ type: "treatment_list", heading: "Tratamentos", entryIds: many.map(([id]) => id) });
+    expect(out.match(/Tratamento \d/g)).toHaveLength(6);
+    // "Ver todos" no cabeçalho, à direita (estilo loja de apps); nome acessível completo.
+    expect(out).toMatch(/<header[^>]*>.*<a [^>]*href="\/tratamentos"[^>]*>.*Ver todos.*os tratamentos.*<\/a><\/header>/s);
+    // Celular: trilho horizontal com encaixe; computador: grade de 3.
+    expect(out).toContain('class="rail ');
+    expect(out).toContain("lg:grid-cols-3");
+  });
+
+  it("equipe longa: excedente num <details> (sem JS)", () => {
+    const team = Array.from({ length: 8 }, (_, i) => entry(i + 1, "team_member"));
+    const out = render({ type: "team_list", entryIds: team.map(([id]) => id) }, { ...ctx, entries: new Map(team) } as unknown as RenderContext);
+    expect(out.match(/Tratamento \d/g)).toHaveLength(8);
+    expect(out).toContain("<details");
+    expect(out).toContain("(2)");
+  });
+
+  it("cartões com imagem usam .card e .card-media (4:3)", () => {
+    const [id, e] = entry(1);
+    const withPhoto = { ...ctx, entries: new Map([[id, { ...e, data: { mediaId: A } }]]) } as unknown as RenderContext;
+    const out = render({ type: "treatment_list", entryIds: [id] }, withPhoto);
+    expect(out).toContain("card card-interactive");
+    expect(out).toContain('class="card-media"');
+  });
+
+  it("FAQ: acordeão e JSON-LD FAQPage só com o publicado, escapado", () => {
+    const F = "aaaaaaaa-1111-4222-8333-444444444444";
+    const G = "aaaaaaaa-1111-4222-8333-555555555555";
+    const faqCtx = (mode: string) => ({
+      ...ctx,
+      mode,
+      entries: new Map([
+        [F, { id: F, type: "faq", slug: "x", title: "Dói?", summary: null, data: { answer: "Pouco </script>" }, published: true }],
+        [G, { id: G, type: "faq", slug: "y", title: "Rascunho?", summary: null, data: { answer: "Ainda não" }, published: false }],
+      ]),
+    }) as unknown as RenderContext;
+    const out = render({ type: "faq_list", entryIds: [F, G] }, faqCtx("public"));
+    expect(out).toContain('"@type":"FAQPage"');
+    expect(out).not.toContain("Rascunho?");
+    expect(out).not.toContain("Pouco </script>");
+    expect(out).toContain("\u003c/script");
+    expect(render({ type: "faq_list", entryIds: [F, G] }, faqCtx("preview"))).not.toContain("FAQPage");
+  });
+
+  it("como funciona: etapas lado a lado a partir de md, empilhadas no celular", () => {
+    const out = html({ type: "steps", items: [{ title: "Um" }, { title: "Dois" }, { title: "Três" }] });
+    expect(out).toContain("md:grid-cols-3");
+    expect(out).toContain("grid-cols-1");
+    expect(out.match(/data-flow-card/g)).toHaveLength(3);
+  });
+
+  it("oferta com desconto usa tokens e a fonte display (sem hex fixo nem serifa)", () => {
+    const out = html({ type: "cta", variant: "discount", heading: "Oferta", discountPercent: "30%", action: { kind: "link", label: "Quero", href: "/x" }, mediaId: A });
+    expect(out).not.toMatch(/#[0-9a-f]{6}/i);
+    expect(out).not.toContain("font-serif");
+    expect(out).toContain("bg-ivory");
+    expect(out).toMatch(/class="btn [^"]*btn-on-dark"/);
+    expect(out).toContain("srcSet");
+  });
+
+  it("botões usam .btn", () => {
+    expect(html({ type: "hero", heading: "Oi", primary: { kind: "link", label: "Agendar", href: "/agendar" } })).toContain("btn btn-lg btn-primary");
+  });
+
+  it("fundo do bloco: <img> com srcset (prioridade só no primeiro) e sobreposição em div", () => {
+    const blocks = [1, 2].map((n) => ({ id: `abcdef${n}`, type: "notice", tone: "info", text: `Aviso ${n}`, backdrop: { mediaId: A, position: "top", overlay: 40 } }) as Block);
+    const out = renderToStaticMarkup(<RenderBlocks blocks={blocks} ctx={ctx} />);
+    expect(out).not.toContain("background-image");
+    expect(out.match(/srcSet="https:\/\/cdn.test\/a.webp 1200w"/g)).toHaveLength(2);
+    expect(out.match(/<img [^>]*fetchPriority="high"/g)).toHaveLength(1);
+    expect(out).toContain("object-top");
+    expect(out).toContain("rgb(0 0 0 / 0.4)");
+  });
+
+  it("vídeo do YouTube em fachada: miniatura e botão, sem iframe até o clique", async () => {
+    const { YoutubeVideo, youtubeId } = await import("@/components/blocks/youtube-video");
+    const out = renderToStaticMarkup(<YoutubeVideo url="https://youtu.be/dQw4w9WgXcQ" title="Clínica" />);
+    expect(out).toContain("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+    expect(out).toContain('aria-label="Reproduzir vídeo: Clínica"');
+    expect(out).not.toContain("<iframe");
+    expect(youtubeId("https://evil.com/watch?v=dQw4w9WgXcQ")).toBeNull();
+    expect(youtubeId("https://www.youtube.com/shorts/dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ");
+  });
+
+  it("carrossel de imagem única: indicadores com alvo de 44 px", async () => {
+    const { SingleImageCarousel } = await import("@/components/blocks/single-image-carousel");
+    const out = renderToStaticMarkup(<SingleImageCarousel slides={[{ url: "/a.webp", alt: "A" }, { url: "/b.webp", alt: "B" }]} />);
+    expect(out.match(/aria-label="Ver imagem \d de 2"/g)).toHaveLength(2);
+    expect(out).toContain("size-11");
+    expect(out).toContain('aria-roledescription="carrossel"');
   });
 });

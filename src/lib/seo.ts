@@ -16,6 +16,22 @@ export function indexingEnabled(): boolean {
   return process.env.SITE_INDEXING_ENABLED === "true";
 }
 
+export const SITE_NAME = "Innovip";
+
+/** Imagem padrão de compartilhamento (rota gerada por src/app/opengraph-image.tsx). */
+export const DEFAULT_OG_IMAGE = {
+  url: "/opengraph-image",
+  width: 1200,
+  height: 630,
+  alt: "Innovip — Clínica de estética em São Paulo",
+} as const;
+
+/** Altura proporcional da maior versão da imagem (as versões mantêm a proporção do original). */
+function imageHeight(width: number, image?: RenderMedia | null): number | undefined {
+  if (!image?.width || !image.height) return undefined;
+  return Math.round((width * image.height) / image.width);
+}
+
 export function buildMetadata(input: {
   title: string;
   description?: string | null;
@@ -41,8 +57,15 @@ export function buildMetadata(input: {
       url: absoluteUrl(input.path),
       type: input.type ?? "website",
       locale: "pt_BR",
-      images: largest ? [{ url: largest.url, width: largest.width, alt: input.image?.alt }] : undefined,
+      siteName: SITE_NAME,
+      // Sem imagem própria, usa a padrão (src/app/opengraph-image.tsx): o
+      // openGraph da página substitui o do layout, inclusive a imagem.
+      images: largest
+        ? [{ url: largest.url, width: largest.width, height: imageHeight(largest.width, input.image), alt: input.image?.alt || title }]
+        : [DEFAULT_OG_IMAGE],
     },
+    // Título, descrição e imagem do twitter vêm do openGraph (preenchimento do Next).
+    twitter: { card: "summary_large_image" },
   };
 }
 

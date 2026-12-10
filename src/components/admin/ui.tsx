@@ -26,12 +26,12 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+      <div className="min-w-0">
         <h1 className="text-2xl font-bold text-brand-800">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        {description ? <p className="mt-1 max-w-3xl text-sm text-muted">{description}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
@@ -40,10 +40,11 @@ export function AdminMain({ children }: { children: ReactNode }) {
   return <main id="conteudo" className="mx-auto w-full max-w-5xl px-4 py-6 sm:py-8">{children}</main>;
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
+export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="rounded-[var(--radius-card)] border border-dashed border-line bg-surface-raised p-8 text-center text-sm text-muted">
-      {children}
+    <div className="flex flex-col items-center gap-3 rounded-[var(--radius-card)] border border-dashed border-line bg-surface-raised p-8 text-center text-sm text-muted">
+      <div>{children}</div>
+      {action ?? null}
     </div>
   );
 }

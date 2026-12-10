@@ -7,7 +7,9 @@ import { AdminAuthorizationError, assertAdmin } from "@/lib/auth/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { TAG } from "@/lib/cms/cache-tags";
 import { mapDbError, type ActionResult } from "@/lib/cms/errors";
-import { parseVariants, PRIVATE_BUCKET, PUBLIC_BUCKET, type Variant } from "@/lib/cms/media-urls";
+import { parseVariants, PRIVATE_BUCKET, PUBLIC_BUCKET, publicObjectUrl, type Variant } from "@/lib/cms/media-urls";
+import { listMediaOptions } from "@/lib/cms/admin-data";
+import type { MediaOption } from "@/lib/admin/media-types";
 import {
   ALLOWED_MIMES,
   extForMime,
@@ -62,7 +64,10 @@ export async function createUploadAction(input: { mime: string; size: number }):
   return { ok: true, data: { path, signedUrl: data.signedUrl } };
 }
 
-export async function processUploadAction(input: { path: string; alt?: string }): Promise<ActionResult<{ id: string }>> {
+/** Resultado do envio: a mídia pronta para ser selecionada no campo. */
+export type UploadedMedia = { media: MediaOption; duplicate: boolean };
+
+export async function processUploadAction(input: { path: string; alt?: string }): Promise<ActionResult<UploadedMedia>> {
   const denied = await guard();
   if (denied) return denied;
 
@@ -96,11 +101,49 @@ export async function processUploadAction(input: { path: string; alt?: string })
     return { ok: false, kind: "invalid", message: "O conteúdo do arquivo não corresponde ao formato declarado." };
   }
 
-  // Duplicata exata: reaproveita a mídia existente.
-  const { data: dup } = await supabase.from("media_assets").select("id").eq("sha256", processed.sha256).maybeSingle();
+  // Duplicata exata: devolve a existente para ser selecionada no campo.
+  const { data: dup } = await supabase
+    .from("media_assets")
+    .select("id, alt, status, width, height, revision, created_at, public_variants, private_variants")
+    .eq("sha256", processed.sha256)
+    .maybeSingle();
   if (dup) {
     await cleanup([]);
-    return { ok: false, kind: "duplicate", message: "Esta imagem já está na biblioteca." };
+    if (dup.status === "processing") {
+      return { ok: false, kind: "duplicate", message: "Esta imagem já foi enviada e ainda está sendo processada. Aguarde alguns instantes e atualize a biblioteca." };
+    }
+    if (dup.status === "archived") {
+      return { ok: false, kind: "duplicate", message: "Esta imagem já foi enviada e está arquivada. Recupere-a em Mídia > arquivadas." };
+    }
+    // Fora do site (status "private"): miniatura assinada; o painel avisa e
+    // oferece "Voltar ao site" (publishMediaAction).
+    let thumbUrl: string | null = null;
+    if (dup.status === "published") {
+      const v = parseVariants(dup.public_variants)[0];
+      thumbUrl = v ? publicObjectUrl(v.path) : null;
+    } else {
+      const v = parseVariants(dup.private_variants)[0];
+      if (v) {
+        const { data: signed } = await bucket.createSignedUrl(v.path, 3600);
+        thumbUrl = signed?.signedUrl ?? null;
+      }
+    }
+    return {
+      ok: true,
+      data: {
+        duplicate: true,
+        media: {
+          id: dup.id,
+          alt: dup.alt,
+          status: dup.status,
+          width: dup.width,
+          height: dup.height,
+          revision: dup.revision,
+          createdAt: dup.created_at,
+          thumbUrl,
+        },
+      },
+    };
   }
 
   // Original sem metadados substitui o enviado; variantes webp ao lado.
@@ -148,7 +191,34 @@ export async function processUploadAction(input: { path: string; alt?: string })
     return mapDbError(error);
   }
   updateTag(TAG.media);
-  return { ok: true, data: { id: assetId } };
+  const thumb = published.data[0];
+  return {
+    ok: true,
+    data: {
+      duplicate: false,
+      media: {
+        id: assetId,
+        alt: alt.data || null,
+        status: "published",
+        width: processed.width,
+        height: processed.height,
+        revision: 1,
+        createdAt: new Date().toISOString(),
+        thumbUrl: thumb ? publicObjectUrl(thumb.path) : null,
+      },
+    },
+  };
+}
+
+/** Biblioteca atualizada para os seletores (ex.: imagens enviadas em outra aba). */
+export async function listMediaLibraryAction(): Promise<ActionResult<{ items: MediaOption[] }>> {
+  const denied = await guard();
+  if (denied) return denied;
+  try {
+    return { ok: true, data: { items: await listMediaOptions() } };
+  } catch {
+    return { ok: false, kind: "error", message: "Não foi possível carregar a biblioteca." };
+  }
 }
 
 /** Copia SOMENTE as variantes otimizadas (sem o original) para o bucket público. */
@@ -174,7 +244,7 @@ async function copyToPublic(
   return { ok: true, data: publicVariants };
 }
 
-export async function updateAltAction(id: string, alt: string, baseRevision: number): Promise<ActionResult> {
+export async function updateAltAction(id: string, alt: string, baseRevision: number): Promise<ActionResult<{ revision: number }>> {
   const denied = await guard();
   if (denied) return denied;
   const parsed = z.object({ id: uuid, alt: z.string().trim().max(250), baseRevision: z.number().int() }).safeParse({ id, alt, baseRevision });
@@ -189,7 +259,8 @@ export async function updateAltAction(id: string, alt: string, baseRevision: num
   if (error) return mapDbError(error);
   if (!data?.length) return { ok: false, kind: "conflict", message: "A imagem foi alterada em outra aba. Recarregue a página." };
   if (data[0]?.status === "published") updateTag(TAG.content);
-  return { ok: true };
+  updateTag(TAG.media);
+  return { ok: true, data: { revision: baseRevision + 1 } };
 }
 
 /** Volta a imagem ao site (ex.: depois de "Tirar do site"). */

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { AdminMobileMenu, AdminSidebar } from "@/components/admin/admin-nav";
+import { Toaster } from "@/components/admin/toast";
 import { signOutAction } from "../actions";
 
 /**
@@ -23,14 +24,24 @@ export default function PainelLayout({ children }: { children: React.ReactNode }
               <span>Painel</span>
             </Link>
           </div>
-          <form action={signOutAction}>
-            <button
-              type="submit"
-              className="min-h-11 rounded-[var(--radius-control)] px-4 text-sm font-semibold text-brand-800 hover:bg-brand-50"
+          <div className="flex items-center gap-1">
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener"
+              className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-3 text-sm font-semibold text-brand-800 hover:bg-brand-50"
             >
-              Sair
-            </button>
-          </form>
+              Ver site <span aria-hidden="true">&nbsp;↗</span><span className="sr-only"> (abre em nova aba)</span>
+            </a>
+            <form action={signOutAction}>
+              <button
+                type="submit"
+                className="min-h-11 rounded-[var(--radius-control)] px-4 text-sm font-semibold text-brand-800 hover:bg-brand-50"
+              >
+                Sair
+              </button>
+            </form>
+          </div>
         </div>
       </header>
       <div className="flex flex-1">
@@ -39,6 +50,7 @@ export default function PainelLayout({ children }: { children: React.ReactNode }
         </Suspense>
         <div className="min-w-0 flex-1">{children}</div>
       </div>
+      <Toaster />
     </>
   );
 }

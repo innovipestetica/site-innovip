@@ -58,8 +58,8 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center rounded-[var(--radius-control)] px-3 text-sm ${
-                      active ? "bg-brand-50 font-semibold text-brand-900" : "text-ink hover:bg-brand-50"
+                    className={`flex min-h-11 items-center rounded-[var(--radius-control)] border-l-4 px-3 text-sm ${
+                      active ? "border-brand-700 bg-brand-50 font-semibold text-brand-900" : "border-transparent text-ink hover:bg-brand-50"
                     }`}
                   >
                     {item.label}
@@ -77,8 +77,10 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 /** Barra lateral fixa no desktop. */
 export function AdminSidebar() {
   return (
-    <aside className="hidden w-60 shrink-0 border-r border-line bg-surface-raised p-3 lg:block">
-      <NavList />
+    <aside className="hidden w-60 shrink-0 border-r border-line bg-surface-raised lg:block">
+      <div className="sticky top-0 max-h-screen overflow-y-auto p-3">
+        <NavList />
+      </div>
     </aside>
   );
 }

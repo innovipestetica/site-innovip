@@ -18,28 +18,29 @@ export default function ErrorPage({
   return (
     <main
       id="conteudo"
-      className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center"
+      className="section container-prose flex flex-1 flex-col items-center justify-center text-center"
     >
-      <h1 className="text-2xl font-bold text-brand-800">
-        Algo deu errado por aqui
-      </h1>
-      <p className="text-muted">
+      <p className="eyebrow">Erro inesperado</p>
+      <h1 className="title-page mt-3">Algo deu errado por aqui</h1>
+      <p className="lead mt-4 max-w-md">
         Tente novamente em instantes. Se o problema continuar, volte à página
-        inicial.
+        inicial ou fale com a equipe.
       </p>
-      <div className="flex flex-wrap justify-center gap-3">
-        <button
-          type="button"
-          onClick={reset}
-          className="min-h-11 rounded-[var(--radius-control)] bg-brand-700 px-5 font-semibold text-white hover:bg-brand-800"
-        >
+      <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <button type="button" onClick={reset} className="btn btn-primary">
           Tentar novamente
         </button>
-        <Link
-          href="/"
-          className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] border border-brand-700 px-5 font-semibold text-brand-800 hover:bg-brand-50"
-        >
+        <Link href="/tratamentos" className="btn btn-secondary">
+          Ver tratamentos
+        </Link>
+      </div>
+      <div className="mt-6 flex flex-wrap justify-center gap-x-6 text-sm font-semibold text-brand-800">
+        <Link href="/" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-brand-700">
           Página inicial
+        </Link>
+        <Link href="/agendar-avaliacao" prefetch={false} className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-brand-700"
+          data-cta="evaluation" data-cta-target="link" data-cta-location="error_page">
+          Agendar avaliação
         </Link>
       </div>
     </main>

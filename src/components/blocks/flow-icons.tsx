@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { FLOW_ICON_KEYS } from "@/lib/cms/blocks";
+import type { FeatureIcon, FLOW_ICON_KEYS } from "@/lib/cms/blocks";
 
 /**
  * Ícones do bloco "Fluxo do atendimento" (traço, 24×24, cor = currentColor).
@@ -86,6 +86,38 @@ export function FlowIcon({ name, className }: { name: FlowIconName; className?: 
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"
       aria-hidden="true" focusable="false" className={className}>
       {FLOW_ICONS[name].paths}
+    </svg>
+  );
+}
+
+/**
+ * Ícones prontos dos "Diferenciais" (bloco features, chaves de
+ * FEATURE_ICON_KEYS). Mesmo traço dos ícones do fluxo.
+ */
+const FEATURE_ICON_PATHS = {
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3.2 2" />
+    </>
+  ),
+  sparkle: FLOW_ICONS.brilho.paths,
+  care: FLOW_ICONS["maos-coracao"].paths,
+  shield: FLOW_ICONS["escudo-check"].paths,
+  star: <path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6-5.35-2.8-5.35 2.8 1-6L3.3 9.6l6-.9z" />,
+  leaf: (
+    <>
+      <path d="M5 19c0-8 5.5-13.5 14.5-14 .3 9-5.2 14.5-13 14.5z" />
+      <path d="M5 19l7.5-7.5" />
+    </>
+  ),
+} as const satisfies Record<FeatureIcon, ReactNode>;
+
+export function FeatureIconSvg({ name, className }: { name: FeatureIcon; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true" focusable="false" className={className}>
+      {FEATURE_ICON_PATHS[name]}
     </svg>
   );
 }

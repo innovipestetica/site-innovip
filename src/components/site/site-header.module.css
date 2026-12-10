@@ -1,0 +1,23 @@
+/*
+ * Barra flutuante: sombra leve no topo da página e mais marcada depois de
+ * rolar (animação ligada à rolagem, só CSS). Navegadores sem suporte ficam
+ * com a sombra média o tempo todo.
+ */
+.bar {
+  box-shadow: 0 1px 2px rgb(24 63 53 / 0.05), 0 12px 32px -18px rgb(24 63 53 / 0.35);
+}
+
+@supports (animation-timeline: scroll()) {
+  .bar {
+    box-shadow: 0 1px 2px rgb(24 63 53 / 0.04), 0 8px 24px -20px rgb(24 63 53 / 0.25);
+    animation: bar-raise linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0 80px;
+  }
+}
+
+@keyframes bar-raise {
+  to {
+    box-shadow: 0 1px 2px rgb(24 63 53 / 0.06), 0 18px 40px -18px rgb(24 63 53 / 0.45);
+  }
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  addressParts,
   centsToInput,
+  formatAddress,
+  formatPhone,
   formatCents,
   localInputToUtc,
   parseBrlToCents,
@@ -44,5 +47,21 @@ describe("valores em centavos", () => {
   it("formata", () => {
     expect(formatCents(19990).replace(/\s/g, " ")).toBe("R$ 199,90");
     expect(centsToInput(19990)).toBe("199,90");
+  });
+});
+
+describe("telefone e endereço", () => {
+  it("formata celular e fixo", () => {
+    expect(formatPhone("5511999998888")).toBe("(11) 99999-8888");
+    expect(formatPhone("551133334444")).toBe("(11) 3333-4444");
+    expect(formatPhone("123")).toBe("123");
+  });
+
+  it("monta o endereço só com o que existe", () => {
+    const a = { street: "Rua A", number: "10", district: "Moema", city: "São Paulo", state: "SP", postal_code: "04000000" };
+    expect(addressParts(a)).toEqual(["Rua A, 10", "Moema", "São Paulo – SP", "CEP 04000-000"]);
+    expect(formatAddress(a, " · ")).toBe("Rua A, 10 · Moema · São Paulo – SP · CEP 04000-000");
+    expect(formatAddress(undefined)).toBe("");
+    expect(formatAddress({ city: "São Paulo" })).toBe("São Paulo");
   });
 });

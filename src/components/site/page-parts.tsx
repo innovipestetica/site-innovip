@@ -11,18 +11,18 @@ export function JsonLd({ data }: { data: unknown }) {
 export type Crumb = { label: string; href: string };
 
 /** Trilha de navegação + BreadcrumbList. */
-export function Breadcrumbs({ items }: { items: Crumb[] }) {
+export function Breadcrumbs({ items, className = "container-site" }: { items: Crumb[]; className?: string }) {
   return (
     <>
-      <nav aria-label="Trilha de navegação" className="mx-auto w-full max-w-5xl px-4 pt-4 text-sm">
-        <ol className="flex flex-wrap items-center gap-1 text-muted">
+      <nav aria-label="Trilha de navegação" className={`${className} pt-4 text-sm`}>
+        <ol className="flex flex-wrap items-center gap-x-1.5 text-muted">
           {items.map((c, i) => (
-            <li key={c.href} className="flex items-center gap-1">
-              {i > 0 ? <span aria-hidden="true">›</span> : null}
+            <li key={c.href} className="flex min-w-0 items-center gap-1.5">
+              {i > 0 ? <span aria-hidden="true" className="text-gold-500">/</span> : null}
               {i === items.length - 1 ? (
-                <span aria-current="page" className="text-ink">{c.label}</span>
+                <span aria-current="page" className="truncate font-medium text-ink">{c.label}</span>
               ) : (
-                <Link href={c.href} className="inline-flex min-h-11 items-center hover:text-brand-800 hover:underline">{c.label}</Link>
+                <Link href={c.href} className="inline-flex min-h-11 items-center underline-offset-4 hover:text-brand-800 hover:underline">{c.label}</Link>
               )}
             </li>
           ))}
@@ -39,37 +39,58 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
   );
 }
 
-/** Cabeçalho de página (quando o conteúdo não começa com um bloco hero). */
+/**
+ * Cabeçalho de página (quando o conteúdo não começa com um bloco hero):
+ * sobretítulo opcional, h1, resumo e ações alinhados à esquerda; com imagem,
+ * texto e imagem lado a lado no computador (imagem 4:3, cantos arredondados).
+ */
 export function PageIntro({
   title,
   summary,
   media,
+  eyebrow,
   children,
 }: {
   title: string;
   summary?: string | null;
   media?: RenderMedia | null;
+  eyebrow?: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  const text = (
+    <div className="max-w-2xl">
+      {eyebrow ? <p className="eyebrow mb-3">{eyebrow}</p> : null}
+      <h1 className="title-page">{title}</h1>
+      {summary ? <p className="lead mt-4 sm:text-lg">{summary}</p> : null}
+      {children ? <div className="mt-7">{children}</div> : null}
+    </div>
+  );
   return (
-    <header className="mx-auto flex w-full max-w-5xl flex-col items-center gap-8 px-4 pb-4 pt-6 text-center md:pt-10">
-      <div className="mx-auto max-w-3xl">
-        <h1 className="text-3xl font-bold text-brand-800 sm:text-5xl sm:leading-tight">{title}</h1>
-        {summary ? <p className="mx-auto mt-4 max-w-2xl text-lg text-muted">{summary}</p> : null}
-        {children ? <div className="mt-6 flex flex-col items-center">{children}</div> : null}
-      </div>
-      {media ? <div className="w-full max-w-3xl"><Picture media={media} sizes="(min-width: 768px) 768px, 100vw" priority /></div> : null}
+    <header className="container-site pb-2 pt-6 md:pt-10">
+      {media ? (
+        <div className="grid items-center gap-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+          {text}
+          <div className="card-media aspect-[4/3] rounded-[var(--radius-card)] shadow-[var(--shadow-card)]">
+            <Picture media={media} sizes="(min-width: 1024px) 560px, 100vw" priority className="h-full w-full object-cover" />
+          </div>
+        </div>
+      ) : (
+        text
+      )}
     </header>
   );
 }
 
-export const ctaPrimary =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-700 px-6 font-semibold text-white hover:bg-brand-800";
-export const ctaSecondary =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-brand-700 px-6 font-semibold text-brand-800 hover:bg-brand-50";
+/** Grupo de botões do cabeçalho (quebra linha no celular). */
+export function IntroActions({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-3">{children}</div>;
+}
+
+/** Classes dos botões padrão (globals.css: .btn). */
+export const ctaPrimary = "btn btn-primary";
+export const ctaSecondary = "btn btn-secondary";
 /** Botão sobre fundo escuro (faixas de chamada). */
-export const ctaOnDark =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-white px-6 font-semibold text-white hover:bg-white/10";
+export const ctaOnDark = "btn btn-on-dark";
 
 /**
  * Abertura da página conforme o 1º bloco: hero já traz o h1; carrossel
@@ -79,4 +100,27 @@ export function PageOpening({ firstBlockType, title, summary }: { firstBlockType
   if (firstBlockType === "hero") return null;
   if (firstBlockType === "banner_carousel") return <h1 className="sr-only">{title}</h1>;
   return <PageIntro title={title} summary={summary} />;
+}
+
+/** Cabeçalho de seção alinhado à esquerda, com sobretítulo e ação opcionais. */
+export function SectionHeading({
+  id,
+  title,
+  eyebrow,
+  action,
+}: {
+  id: string;
+  title: string;
+  eyebrow?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        {eyebrow ? <p className="eyebrow mb-2">{eyebrow}</p> : null}
+        <h2 id={id} className="title-section">{title}</h2>
+      </div>
+      {action}
+    </div>
+  );
 }
