@@ -58,13 +58,22 @@ describe("fluxo do atendimento", () => {
 });
 
 describe("passo a passo com imagens e galeria", () => {
-  it("passo a passo em carrossel com imagem por etapa", () => {
+  it("passo a passo com imagens: até 6 itens em bento (sem JS); mais que isso, carrossel", () => {
     const items = [1, 2, 3, 4].map((n) => ({ key: `s0000${n}`, title: `Etapa ${n}`, mediaId: n === 1 ? A : undefined }));
     expect(ok({ type: "steps_carousel", items })).toBe(true);
     const out = html({ type: "steps_carousel", heading: "Como é", items, autoplay: true, intervalSeconds: 5 });
-    expect(out).toContain('aria-roledescription="carrossel"');
-    expect(out.match(/aria-roledescription="item"/g)).toHaveLength(4);
+    expect(out).toContain('class="bento" data-count="4"');
+    expect(out).not.toContain('aria-roledescription="carrossel"');
+    expect(out.match(/<li /g)).toHaveLength(4);
     expect(out).toContain("https://cdn.test/a.webp");
+    // Etapas com etiqueta: lista ordenada; foto do 1º item no cartão grande com texto branco garantido.
+    expect(out).toContain("<ol");
+    expect(out).toContain("on-media");
+
+    const many = Array.from({ length: 7 }, (_, i) => ({ key: `s0000${i + 1}`, title: `Etapa ${i + 1}` }));
+    const carousel = html({ type: "steps_carousel", items: many, autoplay: true, intervalSeconds: 5 });
+    expect(carousel).toContain('aria-roledescription="carrossel"');
+    expect(carousel.match(/aria-roledescription="item"/g)).toHaveLength(7);
   });
 
   it("galeria em grade centraliza (card-grid) e em carrossel usa o carrossel", () => {
@@ -99,11 +108,13 @@ describe("etiqueta das etapas", () => {
 });
 
 describe("perguntas frequentes", () => {
-  it("duas colunas no computador", () => {
+  it("lista única estilo ajustes: um cartão com divisórias e chevron que gira", () => {
     const F = "aaaaaaaa-1111-4222-8333-444444444444";
     const faqCtx = { ...ctx, entries: new Map([[F, { id: F, type: "faq", slug: "x", title: "Dói?", summary: null, data: { answer: "Pouco." }, published: true }]]) } as unknown as RenderContext;
     const out = renderToStaticMarkup(<RenderBlocks blocks={[{ id: "abcdef1", type: "faq_list", entryIds: [F] } as Block]} ctx={faqCtx} />);
-    expect(out).toContain("lg:grid-cols-2");
+    expect(out).toMatch(/class="blk-card card [^"]*divide-y/);
+    expect(out).toContain("group-open/faq:rotate-180");
+    expect(out).toContain("<details");
     expect(out).toContain("Dói?");
   });
 });
@@ -149,8 +160,11 @@ describe("refino visual (2026-12)", () => {
   it("lista de tratamentos mostra no máximo 6 e leva ao catálogo, sem JS", () => {
     const out = render({ type: "treatment_list", heading: "Tratamentos", entryIds: many.map(([id]) => id) });
     expect(out.match(/Tratamento \d/g)).toHaveLength(6);
-    expect(out).toMatch(/<a [^>]*href="\/tratamentos"[^>]*class="btn btn-secondary"|<a [^>]*class="btn btn-secondary"[^>]*href="\/tratamentos"/);
-    expect(out).toContain("Ver todos os tratamentos");
+    // "Ver todos" no cabeçalho, à direita (estilo loja de apps); nome acessível completo.
+    expect(out).toMatch(/<header[^>]*>.*<a [^>]*href="\/tratamentos"[^>]*>.*Ver todos.*os tratamentos.*<\/a><\/header>/s);
+    // Celular: trilho horizontal com encaixe; computador: grade de 3.
+    expect(out).toContain('class="rail ');
+    expect(out).toContain("lg:grid-cols-3");
   });
 
   it("equipe longa: excedente num <details> (sem JS)", () => {

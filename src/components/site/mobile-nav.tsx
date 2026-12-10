@@ -52,7 +52,7 @@ export function MobileNav({ items, cta }: { items: Item[]; cta: Cta }) {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-[var(--radius-control)] border border-line bg-surface-raised px-3 text-sm font-semibold text-brand-800 transition-colors hover:bg-brand-50 aria-expanded:border-brand-300 aria-expanded:bg-brand-50"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-line bg-white px-3.5 text-sm font-semibold text-brand-800 transition-[background-color,border-color,transform] duration-200 hover:bg-brand-50 active:scale-95 aria-expanded:border-brand-300 aria-expanded:bg-brand-50"
       >
         <MenuIcon open={open} className="size-5" />
         {open ? "Fechar" : "Menu"}
@@ -61,9 +61,9 @@ export function MobileNav({ items, cta }: { items: Item[]; cta: Cta }) {
         id={panelId}
         ref={panelRef}
         hidden={!open}
-        className="absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-y border-line bg-surface-raised shadow-[var(--shadow-card-hover)]"
+        className="absolute inset-x-2 top-[calc(100%+0.5rem)] z-40 max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-[1.5rem] border border-line/70 bg-surface-raised shadow-[var(--shadow-float)] sm:inset-x-4"
       >
-        <div className="container-site pt-2 pb-5">
+        <div className="px-5 pt-2 pb-5">
           <nav aria-label="Principal (celular)">
             <ul className="flex flex-col">
               {items.map((item) => {

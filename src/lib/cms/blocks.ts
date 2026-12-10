@@ -277,7 +277,7 @@ export const BLOCK_META: Record<BlockType, { label: string; help: string }> = {
   steps: { label: "Passo a passo", help: "Como funciona, em etapas." },
   steps_carousel: {
     label: "Passo a passo com imagens (carrossel)",
-    help: "Etapas com imagem, 3 por vez, passando sozinhas (com pausa) ou pelas setas, na ordem cadastrada.",
+    help: "Itens com imagem, na ordem cadastrada. Até 6: grade em destaque (a 1ª imagem fica grande). Mais de 6: carrossel, 3 por vez.",
   },
   care_flow: {
     label: "Fluxo do atendimento",

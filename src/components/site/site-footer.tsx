@@ -29,7 +29,7 @@ export async function SiteFooter({ reduced = false }: { reduced?: boolean }) {
   const hasContact = !!(wa || tel || s.email || address.length || s.map_url);
 
   return (
-    <footer className="mt-auto bg-brand-900 text-white/85">
+    <footer className="mt-auto rounded-t-[var(--radius-sheet)] bg-brand-900 text-white/85">
       <div className="container-site grid gap-x-10 gap-y-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr] lg:py-16">
         {/* Marca: logo + nome + frase curta + redes. */}
         <div className="flex flex-col items-start gap-4">

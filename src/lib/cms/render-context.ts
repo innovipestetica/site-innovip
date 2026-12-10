@@ -14,6 +14,8 @@ export type RenderEntry = {
   data: Record<string, unknown>;
   /** false apenas na prévia, para sinalizar referências não publicadas. */
   published: boolean;
+  /** Tratamentos: categorias (para o selo do cartão). Ausente = sem selo. */
+  categoryIds?: string[];
 };
 
 export type RenderMedia = {
