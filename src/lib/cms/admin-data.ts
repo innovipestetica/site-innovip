@@ -3,6 +3,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 import { blocksSchema, CURRENT_SCHEMA_VERSION, type Block } from "./blocks";
 import type { ContentType, LifecycleStatus, Seo, VersionPayload } from "./content-types";
+import { parseVariants, PRIVATE_BUCKET, publicObjectUrl } from "./media-urls";
+import type { MediaOption } from "@/lib/admin/media-types";
 
 /**
  * Leituras do PAINEL. Usam a sessão do administrador (RLS ativo): para quem
@@ -215,17 +217,52 @@ export async function promotionWindows(versionIds: string[]) {
   return new Map((data ?? []).map((d) => [d.version_id, { startsAt: d.starts_at, endsAt: d.ends_at }]));
 }
 
-/** Mídias disponíveis para seletores do editor. */
-export async function listMediaOptions() {
+/**
+ * Mídias disponíveis para seletores do editor, com miniatura: pública (no
+ * site) ou assinada por 1 hora (fora do site, bucket privado).
+ */
+export async function listMediaOptions(): Promise<MediaOption[]> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("media_assets")
-    .select("id, alt, status, width, height, created_at")
+    .select("id, alt, status, width, height, revision, created_at, public_variants, private_variants")
     .neq("status", "archived")
     .order("created_at", { ascending: false })
     .limit(500);
   if (error) throw new Error(`listMediaOptions: ${error.code}`);
-  return data ?? [];
+  const rows = data ?? [];
+
+  const thumbs = new Map<string, string>();
+  const privatePaths: { id: string; path: string }[] = [];
+  for (const row of rows) {
+    if (row.status === "published") {
+      const v = parseVariants(row.public_variants)[0];
+      if (v) thumbs.set(row.id, publicObjectUrl(v.path));
+    } else {
+      const v = parseVariants(row.private_variants)[0];
+      if (v) privatePaths.push({ id: row.id, path: v.path });
+    }
+  }
+  if (privatePaths.length) {
+    const { data: signed } = await supabase.storage
+      .from(PRIVATE_BUCKET)
+      .createSignedUrls(privatePaths.map((p) => p.path), 3600);
+    privatePaths.forEach((p, i) => {
+      const url = signed?.[i]?.signedUrl;
+      if (url) thumbs.set(p.id, url);
+    });
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    alt: row.alt,
+    status: row.status,
+    width: row.width,
+    height: row.height,
+    revision: row.revision,
+    createdAt: row.created_at,
+    thumbUrl: thumbs.get(row.id) ?? null,
+  }));
 }
 
 export async function listTaxonomies() {
@@ -249,23 +286,60 @@ export async function getSettings() {
   return data;
 }
 
+export type DashboardItem = {
+  id: string;
+  type: ContentType;
+  title: string;
+  slug: string | null;
+  lifecycleStatus: LifecycleStatus;
+  updatedAt: string | null;
+  /** Há revisão salva mais nova que a publicada. */
+  pendingChanges: boolean;
+};
+
 export async function dashboardCounts() {
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.from("cms_entry_list").select("type, lifecycle_status");
-  if (error) throw new Error(`dashboardCounts: ${error.code}`);
+  const [entries, missingAlt] = await Promise.all([
+    supabase
+      .from("cms_entry_list")
+      .select("id, type, title, slug, lifecycle_status, updated_at, latest_revision, published_revision")
+      .order("updated_at", { ascending: false })
+      .limit(1000),
+    supabase
+      .from("media_assets")
+      .select("id", { count: "exact", head: true })
+      .neq("status", "archived")
+      .is("alt", null),
+  ]);
+  if (entries.error) throw new Error(`dashboardCounts: ${entries.error.code}`);
+
   const counts = new Map<string, { published: number; draft: number; other: number }>();
-  for (const row of data ?? []) {
+  const items: DashboardItem[] = [];
+  for (const row of entries.data ?? []) {
     if (!row.type) continue;
     const c = counts.get(row.type) ?? { published: 0, draft: 0, other: 0 };
     if (row.lifecycle_status === "published") c.published++;
     else if (row.lifecycle_status === "draft") c.draft++;
     else c.other++;
     counts.set(row.type, c);
+    if (!row.id || !row.lifecycle_status) continue;
+    items.push({
+      id: row.id,
+      type: row.type,
+      title: row.title ?? "",
+      slug: row.slug,
+      lifecycleStatus: row.lifecycle_status,
+      updatedAt: row.updated_at,
+      pendingChanges:
+        row.published_revision !== null && row.latest_revision !== null && row.published_revision !== row.latest_revision,
+    });
   }
-  const { data: recent } = await supabase
-    .from("cms_entry_list")
-    .select("id, type, title, lifecycle_status, updated_at")
-    .order("updated_at", { ascending: false })
-    .limit(8);
-  return { counts, recent: recent ?? [] };
+
+  const recent = items.slice(0, 8);
+  // Rascunhos nunca publicados + publicados com alterações salvas e não publicadas.
+  const unpublished = items
+    .filter((i) => i.lifecycleStatus === "draft" || (i.lifecycleStatus === "published" && i.pendingChanges))
+    .slice(0, 8);
+
+  return { counts, recent, unpublished, mediaWithoutAlt: missingAlt.count ?? 0 };
 }

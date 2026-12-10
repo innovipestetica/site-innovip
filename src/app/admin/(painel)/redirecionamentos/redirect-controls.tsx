@@ -7,6 +7,7 @@ import { useHydrated } from "@/components/ui/use-hydrated";
 import { MediaPicker, Select, TextArea, TextInput, type MediaOption } from "@/components/admin/editor/fields";
 import { addRedirectAction, deleteRedirectAction, updateRedirectPreviewAction } from "./actions";
 import { alertDialog, confirmDialog } from "@/components/admin/dialog";
+import { toast } from "@/components/admin/toast";
 
 export function AddRedirectForm({ mediaOptions }: { mediaOptions: MediaOption[] }) {
   const router = useRouter();
@@ -30,6 +31,7 @@ export function AddRedirectForm({ mediaOptions }: { mediaOptions: MediaOption[] 
     setSource("");
     setTarget("");
     setPreviewTitle(""); setPreviewDescription(""); setPreviewSiteName(""); setPreviewMediaId(undefined);
+    toast("Redirecionamento adicionado.");
     router.refresh();
   }
 
@@ -80,7 +82,7 @@ export function RedirectPreviewForm({ redirect, mediaOptions }: {
         <button type="button" className={buttonPrimary} disabled={pending} onClick={async () => {
           setPending(true); setMessage(null);
           const result = await updateRedirectPreviewAction({ id: redirect.id, previewTitle: title, previewDescription: description, previewSiteName: siteName, previewMediaId: mediaId });
-          setPending(false); setMessage(result.ok ? "Prévia salva." : result.message); if (result.ok) router.refresh();
+          setPending(false); setMessage(result.ok ? "Prévia salva." : result.message); if (result.ok) { toast("Prévia salva."); router.refresh(); }
         }}>{pending ? "Salvando…" : "Salvar prévia"}</button>
         {message ? <span className="text-sm text-muted" role="status">{message}</span> : null}
       </div>

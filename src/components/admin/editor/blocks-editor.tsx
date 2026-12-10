@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { BLOCK_META, FEATURE_ICON_KEYS, FEATURE_ICON_LABELS, newBlockId, type Block, type BlockType, type CtaAction, type FeatureIcon } from "@/lib/cms/blocks";
+import { FEATURE_ICON_KEYS, FEATURE_ICON_LABELS, newBlockId, type Block, type BlockType, type CtaAction, type FeatureIcon } from "@/lib/cms/blocks";
 import {
   Checkbox,
   EntryMultiPicker,
@@ -15,6 +15,10 @@ import {
   type RefOption,
 } from "./fields";
 import { confirmDialog } from "@/components/admin/dialog";
+import { useMediaLibrary } from "@/components/admin/media/media-library";
+import { moveItem } from "@/lib/admin/autofill";
+import { blockLabel, blockSummary } from "@/lib/admin/block-summary";
+import { BlockIcon, BlockPalette, blockIconName, type PaletteChoice } from "./block-palette";
 import { StyleEditor } from "./style-editor";
 import { FLOW_ICONS, FLOW_ICON_NAMES, FlowIcon } from "@/components/blocks/flow-icons";
 
@@ -121,112 +125,231 @@ export function BlocksEditor(props: {
   issues: Issues;
   independentLinks?: boolean;
 }) {
-  const [toAdd, setToAdd] = useState<BlockType | undefined>(props.allowed[0]);
   const { blocks, onChange } = props;
+  const library = useMediaLibrary(props.mediaOptions);
+  // Páginas longas abrem recolhidas (mais fácil de achar e reordenar).
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(blocks.length > 4 ? blocks.map((b) => b.id) : []));
+  const [paletteAt, setPaletteAt] = useState<number | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const [announce, setAnnounce] = useState("");
 
   const update = (idx: number, next: Block) => onChange(blocks.map((b, i) => (i === idx ? next : b)));
-  const move = (idx: number, dir: -1 | 1) => {
-    const n = [...blocks];
-    const j = idx + dir;
-    if (j < 0 || j >= n.length) return;
-    [n[idx], n[j]] = [n[j]!, n[idx]!];
-    onChange(n);
+  const focusBlock = (id: string) =>
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`bloco-${id}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      el?.querySelector<HTMLElement>("[data-block-toggle]")?.focus({ preventScroll: true });
+    });
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= blocks.length || from === to) return;
+    onChange(moveItem(blocks, from, to));
+    setAnnounce(`Bloco movido para a posição ${to + 1} de ${blocks.length}.`);
+    focusBlock(blocks[from]!.id);
   };
+  const toggle = (id: string) =>
+    setCollapsed((cur) => {
+      const n = new Set(cur);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const insert = (choice: PaletteChoice, at: number) => {
+    const block =
+      choice === "youtube"
+        ? emptyYoutubeBlock()
+        : choice === "pricing"
+          ? emptyPricingBlock()
+          : choice === "discount"
+            ? emptyDiscountBlock()
+            : emptyBlock(choice, props.independentLinks);
+    onChange([...blocks.slice(0, at), block, ...blocks.slice(at)]);
+    setCollapsed((cur) => {
+      const n = new Set(cur);
+      n.delete(block.id);
+      return n;
+    });
+    setAnnounce(`Bloco “${blockLabel(block)}” adicionado na posição ${at + 1}.`);
+    focusBlock(block.id);
+  };
+  const allCollapsed = blocks.length > 0 && blocks.every((b) => collapsed.has(b.id));
 
   return (
-    <section aria-labelledby="blocos-titulo" className="flex flex-col gap-4">
-      <h2 id="blocos-titulo" className="text-lg font-semibold text-brand-800">Blocos da página</h2>
-      {blocks.length === 0 ? <p className="text-sm text-muted">Nenhum bloco. Adicione abaixo.</p> : null}
+    <section aria-labelledby="blocos-titulo" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 id="blocos-titulo" className="text-lg font-semibold text-brand-800">Blocos da página</h2>
+          <p className="text-sm text-muted">{blocks.length} bloco(s), na ordem em que aparecem no site. Arraste pela alça ⠿ ou use as setas.</p>
+        </div>
+        {blocks.length > 1 ? (
+          <button type="button" onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(blocks.map((b) => b.id)))}
+            className="min-h-11 rounded-[var(--radius-control)] px-3 text-sm font-semibold text-brand-800 underline underline-offset-4 hover:bg-brand-50">
+            {allCollapsed ? "Expandir todos" : "Recolher todos"}
+          </button>
+        ) : null}
+      </div>
+      <p className="sr-only" aria-live="polite">{announce}</p>
 
-      <ol className="flex flex-col gap-4">
-        {blocks.map((block, idx) => (
-          <li key={block.id} className="rounded-[var(--radius-card)] border border-line bg-surface-raised">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
-              <h3 className="text-sm font-semibold text-ink">
-                {idx + 1}. {block.type === "rich_text" && block.youtubeUrl !== undefined ? "Vídeo do YouTube" : block.type === "cta" && block.variant === "pricing" ? "Preço e condição" : block.type === "cta" && block.variant === "discount" ? "Oferta com desconto" : BLOCK_META[block.type].label}
-              </h3>
-              <div className="flex flex-wrap gap-1">
-                <IconButton label={`Mover bloco ${idx + 1} para cima`} disabled={idx === 0} onClick={() => move(idx, -1)}>↑</IconButton>
-                <IconButton label={`Mover bloco ${idx + 1} para baixo`} disabled={idx === blocks.length - 1} onClick={() => move(idx, 1)}>↓</IconButton>
-                <IconButton label={`Duplicar bloco ${idx + 1}`} onClick={() => {
-                  const copy = { ...structuredClone(block), id: newBlockId() } as Block;
-                  onChange([...blocks.slice(0, idx + 1), copy, ...blocks.slice(idx + 1)]);
-                }}>⧉</IconButton>
-                <IconButton label={`Remover bloco ${idx + 1}`} onClick={() => {
-                  void confirmDialog(`Remover o bloco "${BLOCK_META[block.type].label}"?`, { confirmLabel: "Remover", danger: true }).then(
-                    (yes) => yes && onChange(blocks.filter((_, i) => i !== idx)),
-                  );
-                }}>✕</IconButton>
+      {blocks.length === 0 ? (
+        <div className="rounded-[var(--radius-card)] border border-dashed border-line bg-surface-raised p-8 text-center">
+          <p className="text-sm text-muted">Esta página ainda não tem blocos.</p>
+          <button type="button" onClick={() => setPaletteAt(0)} className={`${addButton} mt-3`}>+ Adicionar o primeiro bloco</button>
+        </div>
+      ) : null}
+
+      <ol className="flex flex-col gap-3">
+        {blocks.map((block, idx) => {
+          const label = blockLabel(block);
+          const summary = blockSummary(block);
+          const thumb = summary.mediaId ? library.items.find((m) => m.id === summary.mediaId) : undefined;
+          const blockIssues = Object.keys(props.issues).filter((k) => k === `blocks.${idx}` || k.startsWith(`blocks.${idx}.`)).length;
+          // Bloco com erro fica sempre aberto (o foco vai direto ao campo).
+          const isCollapsed = collapsed.has(block.id) && !blockIssues;
+          const bodyId = `bloco-${block.id}-campos`;
+          return (
+            <li
+              key={block.id}
+              id={`bloco-${block.id}`}
+              onDragOver={(e) => {
+                if (dragFrom === null) return;
+                e.preventDefault();
+                setDropAt(idx);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragFrom !== null) move(dragFrom, idx);
+                setDragFrom(null);
+                setDropAt(null);
+              }}
+              className={`scroll-mt-28 rounded-[var(--radius-card)] border bg-surface-raised transition-shadow ${
+                blockIssues ? "border-danger" : dropAt === idx && dragFrom !== null && dragFrom !== idx ? "border-brand-700 shadow-md" : "border-line"
+              } ${dragFrom === idx ? "opacity-50" : ""}`}
+            >
+              <div className={`flex flex-wrap items-center gap-2 px-2 py-1.5 ${isCollapsed ? "" : "border-b border-line"}`}>
+                <span
+                  draggable
+                  onDragStart={(e) => {
+                    setDragFrom(idx);
+                    e.dataTransfer.effectAllowed = "move";
+                    const li = e.currentTarget.closest("li");
+                    if (li) e.dataTransfer.setDragImage(li, 20, 20);
+                  }}
+                  onDragEnd={() => {
+                    setDragFrom(null);
+                    setDropAt(null);
+                  }}
+                  title="Arraste para reordenar"
+                  aria-hidden="true"
+                  className="flex min-h-11 w-6 cursor-grab items-center justify-center text-muted select-none hover:text-ink"
+                >
+                  ⠿
+                </span>
+                <h3 className="min-w-0 flex-1">
+                  <button type="button" data-block-toggle aria-expanded={!isCollapsed} aria-controls={bodyId} onClick={() => toggle(block.id)}
+                    className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[var(--radius-control)] px-1 text-left hover:bg-brand-50">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+                      <BlockIcon name={blockIconName(block.type)} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-ink">
+                        {idx + 1}. {label}
+                        {blockIssues ? <span className="ml-2 rounded-full bg-danger-bg px-2 text-xs text-danger">{blockIssues} a corrigir</span> : null}
+                      </span>
+                      {isCollapsed && (summary.text || summary.count) ? (
+                        <span className="block truncate text-xs text-muted">
+                          {summary.text ?? ""}
+                          {summary.count && summary.count > 1 ? `${summary.text ? " · " : ""}${summary.count} itens` : ""}
+                        </span>
+                      ) : null}
+                    </span>
+                    {isCollapsed && thumb?.thumbUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb.thumbUrl} alt="" className="ml-auto hidden h-10 w-14 shrink-0 rounded object-cover sm:block" />
+                    ) : null}
+                    <span aria-hidden="true" className={`ml-auto shrink-0 text-muted transition-transform ${isCollapsed ? "" : "rotate-180"}`}>▾</span>
+                    <span className="sr-only">{isCollapsed ? " (recolhido)" : " (aberto)"}</span>
+                  </button>
+                </h3>
+                <div className="flex flex-wrap gap-0.5">
+                  <IconButton label={`Mover bloco ${idx + 1} para cima`} disabled={idx === 0} onClick={() => move(idx, idx - 1)}>↑</IconButton>
+                  <IconButton label={`Mover bloco ${idx + 1} para baixo`} disabled={idx === blocks.length - 1} onClick={() => move(idx, idx + 1)}>↓</IconButton>
+                  <IconButton label={`Duplicar bloco ${idx + 1}`} onClick={() => {
+                    const copy = { ...structuredClone(block), id: newBlockId() } as Block;
+                    onChange([...blocks.slice(0, idx + 1), copy, ...blocks.slice(idx + 1)]);
+                    setAnnounce(`Bloco ${idx + 1} duplicado.`);
+                    focusBlock(copy.id);
+                  }}>⧉</IconButton>
+                  <IconButton label={`Inserir bloco depois do bloco ${idx + 1}`} onClick={() => setPaletteAt(idx + 1)}>+</IconButton>
+                  <IconButton label={`Remover bloco ${idx + 1}`} danger onClick={() => {
+                    void confirmDialog(`Remover o bloco "${label}"?`, { confirmLabel: "Remover", danger: true }).then((yes) => {
+                      if (!yes) return;
+                      onChange(blocks.filter((_, i) => i !== idx));
+                      setAnnounce(`Bloco “${label}” removido.`);
+                    });
+                  }}>✕</IconButton>
+                </div>
               </div>
-            </div>
-            <div className="flex flex-col gap-4 p-4">
-              {props.issues[`blocks.${idx}`] ? <p className="text-sm text-danger">{props.issues[`blocks.${idx}`]}</p> : null}
-              <BlockFields
-                block={block}
-                onChange={(b) => update(idx, b)}
-                refOptions={props.refOptions}
-                mediaOptions={props.mediaOptions}
-                issue={(field) => props.issues[`blocks.${idx}.${field}`]}
-                independentLinks={props.independentLinks}
-              />
-              <fieldset className="flex flex-col gap-3 rounded-lg border border-line p-3">
-                <legend className="px-1 text-sm font-semibold">Imagem de fundo do bloco</legend>
-                <MediaPicker label="Imagem (opcional)" value={block.backdrop?.mediaId} options={props.mediaOptions}
-                  onChange={(mediaId) => update(idx, { ...block, backdrop: mediaId ? { mediaId, position: block.backdrop?.position ?? "center", overlay: block.backdrop?.overlay ?? 35, minHeight: block.backdrop?.minHeight } : undefined } as Block)} />
-                {block.backdrop ? (
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <Select label="Posição" value={block.backdrop.position}
-                      options={["center", "top", "bottom", "left", "right"].map((value) => ({ value, label: { center: "Centro", top: "Topo", bottom: "Base", left: "Esquerda", right: "Direita" }[value]! }))}
-                      onChange={(position) => position && update(idx, { ...block, backdrop: { ...block.backdrop!, position } } as Block)} />
-                    <TextInput label="Escurecimento (%)" value={String(block.backdrop.overlay)} maxLength={2}
-                      hint="0 a 90" onChange={(value) => update(idx, { ...block, backdrop: { ...block.backdrop!, overlay: Math.min(90, Math.max(0, Number(value) || 0)) } } as Block)} />
-                    <TextInput label="Altura mínima (px)" value={block.backdrop.minHeight ? String(block.backdrop.minHeight) : undefined} maxLength={4}
-                      hint="Opcional, até 1200" onChange={(value) => update(idx, { ...block, backdrop: { ...block.backdrop!, minHeight: value ? Math.min(1200, Math.max(0, Number(value) || 0)) : undefined } } as Block)} />
-                  </div>
-                ) : null}
-              </fieldset>
-              <StyleEditor value={block.style} onChange={(style) => update(idx, { ...block, style } as Block)} />
-            </div>
-          </li>
-        ))}
+              {isCollapsed ? null : (
+                <div id={bodyId} className="flex flex-col gap-4 p-4">
+                  {props.issues[`blocks.${idx}`] ? <p className="text-sm text-danger">{props.issues[`blocks.${idx}`]}</p> : null}
+                  <BlockFields
+                    block={block}
+                    onChange={(b) => update(idx, b)}
+                    refOptions={props.refOptions}
+                    mediaOptions={props.mediaOptions}
+                    issue={(field) => props.issues[`blocks.${idx}.${field}`]}
+                    independentLinks={props.independentLinks}
+                  />
+                  <details className="rounded-lg border border-line" open={block.backdrop ? true : undefined}>
+                    <summary className="min-h-11 cursor-pointer content-center px-3 text-sm font-semibold">
+                      Imagem de fundo do bloco <span className="font-normal text-muted">({block.backdrop ? "com imagem" : "opcional"})</span>
+                    </summary>
+                    <div className="flex flex-col gap-3 border-t border-line p-3">
+                      <MediaPicker label="Imagem de fundo" value={block.backdrop?.mediaId} options={props.mediaOptions}
+                        onChange={(mediaId) => update(idx, { ...block, backdrop: mediaId ? { mediaId, position: block.backdrop?.position ?? "center", overlay: block.backdrop?.overlay ?? 35, minHeight: block.backdrop?.minHeight } : undefined } as Block)} />
+                      {block.backdrop ? (
+                        <div className="grid gap-4 sm:grid-cols-3">
+                          <Select label="Posição" value={block.backdrop.position}
+                            options={["center", "top", "bottom", "left", "right"].map((value) => ({ value, label: { center: "Centro", top: "Topo", bottom: "Base", left: "Esquerda", right: "Direita" }[value]! }))}
+                            onChange={(position) => position && update(idx, { ...block, backdrop: { ...block.backdrop!, position } } as Block)} />
+                          <TextInput label="Escurecimento (%)" value={String(block.backdrop.overlay)} maxLength={2}
+                            hint="0 a 90" onChange={(value) => update(idx, { ...block, backdrop: { ...block.backdrop!, overlay: Math.min(90, Math.max(0, Number(value) || 0)) } } as Block)} />
+                          <TextInput label="Altura mínima (px)" value={block.backdrop.minHeight ? String(block.backdrop.minHeight) : undefined} maxLength={4}
+                            hint="Opcional, até 1200" onChange={(value) => update(idx, { ...block, backdrop: { ...block.backdrop!, minHeight: value ? Math.min(1200, Math.max(0, Number(value) || 0)) : undefined } } as Block)} />
+                        </div>
+                      ) : null}
+                    </div>
+                  </details>
+                  <StyleEditor value={block.style} onChange={(style) => update(idx, { ...block, style } as Block)} />
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ol>
 
-      <div className="flex flex-wrap items-end gap-2 rounded-[var(--radius-card)] border border-dashed border-line p-4">
-        <div className="min-w-56 flex-1">
-          <Select
-            label="Adicionar bloco"
-            value={toAdd}
-            options={props.allowed.map((t) => ({ value: t, label: BLOCK_META[t].label }))}
-            onChange={(v) => setToAdd(v)}
-            hint={toAdd ? BLOCK_META[toAdd].help : undefined}
-          />
-        </div>
-        <button
-          type="button"
-          disabled={!toAdd}
-          onClick={() => toAdd && onChange([...blocks, emptyBlock(toAdd, props.independentLinks)])}
-          className="min-h-11 rounded-[var(--radius-control)] border border-brand-700 px-4 font-semibold text-brand-800 hover:bg-brand-50"
-        >
-          Adicionar
+      {blocks.length > 0 ? (
+        <button type="button" onClick={() => setPaletteAt(blocks.length)}
+          className="flex min-h-14 items-center justify-center gap-2 rounded-[var(--radius-card)] border-2 border-dashed border-line font-semibold text-brand-800 hover:border-brand-700 hover:bg-brand-50">
+          <span aria-hidden="true" className="text-xl">+</span> Adicionar bloco
         </button>
-        <button type="button" onClick={() => onChange([...blocks, emptyYoutubeBlock()])}
-          className="min-h-11 rounded-[var(--radius-control)] border border-brand-700 px-4 font-semibold text-brand-800 hover:bg-brand-50">
-          Adicionar vídeo do YouTube
-        </button>
-        <button type="button" onClick={() => onChange([...blocks, emptyPricingBlock()])}
-          className="min-h-11 rounded-[var(--radius-control)] border border-brand-700 px-4 font-semibold text-brand-800 hover:bg-brand-50">
-          Adicionar bloco de preço
-        </button>
-        <button type="button" onClick={() => onChange([...blocks, emptyDiscountBlock()])}
-          className="min-h-11 rounded-[var(--radius-control)] border border-brand-700 px-4 font-semibold text-brand-800 hover:bg-brand-50">
-          Adicionar bloco de desconto
-        </button>
-      </div>
+      ) : null}
+
+      <BlockPalette
+        open={paletteAt !== null}
+        onClose={() => setPaletteAt(null)}
+        allowed={props.allowed}
+        position={paletteAt !== null && paletteAt < blocks.length ? `depois do bloco ${paletteAt}` : undefined}
+        onPick={(choice) => insert(choice, paletteAt ?? blocks.length)}
+      />
     </section>
   );
 }
 
-function IconButton(props: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+const addButton =
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-brand-700 px-5 font-semibold text-white hover:bg-brand-800";
+
+function IconButton(props: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -234,7 +357,7 @@ function IconButton(props: { label: string; onClick: () => void; disabled?: bool
       title={props.label}
       disabled={props.disabled}
       onClick={props.onClick}
-      className="min-h-11 min-w-11 rounded-[var(--radius-control)] text-brand-800 hover:bg-brand-50 disabled:opacity-40"
+      className={`min-h-11 min-w-11 rounded-[var(--radius-control)] disabled:opacity-30 ${props.danger ? "text-danger hover:bg-danger-bg" : "text-brand-800 hover:bg-brand-50"}`}
     >
       {props.children}
     </button>
@@ -314,7 +437,7 @@ function ItemsEditor(props: { items: ListItem[]; onChange: (items: ListItem[]) =
                 options={FEATURE_ICON_KEYS.map((icon) => ({ value: icon, label: FEATURE_ICON_LABELS[icon] }))}
                 onChange={(icon) => icon && props.onChange(props.items.map((it, j) => (j === i ? { ...it, icon } : it)))} />
               <MediaPicker label={`Item ${i + 1}: ícone personalizado`} value={item.iconMediaId} options={props.mediaOptions ?? []}
-                hint="Opcional. Envie seu PNG ou WebP em Mídia; ele substitui o ícone pronto."
+                hint="Opcional. PNG ou WebP (pode enviar aqui mesmo); substitui o ícone pronto."
                 onChange={(iconMediaId) => props.onChange(props.items.map((it, j) => (j === i ? { ...it, iconMediaId } : it)))} />
             </div>
           ) : null}
@@ -732,7 +855,7 @@ function BannerSlidesEditor(props: {
             </div>
             <MediaPicker label="Imagem (computador)" value={slide.mediaId || undefined} options={props.mediaOptions}
               error={props.issue(`slides.${i}.mediaId`)}
-              hint="Formato largo, ex.: 1920×700. O texto alternativo vem da Mídia."
+              hint="Formato largo, ex.: 1920×700. O texto alternativo é o da imagem (editável ao enviar ou em Mídia)."
               onChange={(v) => update(i, { mediaId: v ?? "" })} />
             <MediaPicker label="Imagem para celular (opcional)" value={slide.mobile?.mediaId} options={props.mediaOptions}
               hint="Formato mais alto, ex.: 800×1000. Sem ela, usa a do computador."

@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, buttonPrimary, buttonSecondary } from "@/components/ui/form";
 import { useHydrated } from "@/components/ui/use-hydrated";
-import { StatusBadge } from "@/components/admin/ui";
+import { StatusBadge, formatDateTime } from "@/components/admin/ui";
+import { toast } from "@/components/admin/toast";
+import { useSaveShortcut, useUnsavedChangesGuard } from "@/components/admin/use-unsaved";
+import { useLocalDraft } from "@/components/admin/use-local-draft";
+import { MediaLibraryProvider } from "@/components/admin/media/media-library";
+import { draftKey } from "@/lib/admin/local-draft";
+import { SEO_DESCRIPTION_RECOMMENDED, normalizeSlugInput } from "@/lib/admin/autofill";
 import {
   CONTENT_TYPES,
   publicPath,
+  slugify,
   type ContentType,
   type LifecycleStatus,
   type VersionPayload,
@@ -38,6 +45,8 @@ import {
 } from "./fields";
 import { confirmDialog, promptDialog } from "@/components/admin/dialog";
 import { ColorField } from "./style-editor";
+import { SeoPanel } from "./seo-panel";
+import { QuickTaxonomyDialog, type TaxonomyKind } from "./quick-create";
 
 export type Taxonomy = { id: string; name: string; status: string };
 
@@ -50,6 +59,7 @@ export type EditorProps = {
     latestRevision: number;
     latestVersionId: string;
     publishedRevision: number | null;
+    firstPublishedAt?: string | null;
     schemaMismatch: boolean;
   };
   initialPayload: VersionPayload;
@@ -60,12 +70,25 @@ export type EditorProps = {
 };
 
 type Message = { tone: "error" | "success" | "info"; text: string; list?: string[] };
+type DraftValue = { payload: VersionPayload; slug: string };
+type SaveResult = { revision: number; versionId: string } | null;
 
 export function EntryEditor(props: EditorProps) {
+  return (
+    <MediaLibraryProvider initial={props.mediaOptions}>
+      <EntryEditorInner {...props} />
+    </MediaLibraryProvider>
+  );
+}
+
+function EntryEditorInner(props: EditorProps) {
   const router = useRouter();
   const hydrated = useHydrated();
   const { entry } = props;
   const meta = CONTENT_TYPES[entry.type];
+  const hasSlug = entry.type !== "home";
+  const neverPublished = entry.publishedRevision === null && !entry.firstPublishedAt;
+  const isArchived = entry.lifecycleStatus === "archived";
 
   const [payload, setPayload] = useState<VersionPayload>(props.initialPayload);
   const [saved, setSaved] = useState(() => JSON.stringify(props.initialPayload));
@@ -76,17 +99,42 @@ export function EntryEditor(props: EditorProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [slugValue, setSlugValue] = useState(entry.slug);
+  const [savedSlug, setSavedSlug] = useState(entry.slug);
+  // Endereço acompanha o título enquanto nunca publicado e não editado à mão.
+  const [slugAuto, setSlugAuto] = useState(
+    () => hasSlug && neverPublished && entry.type !== "landing" && entry.slug === slugify(props.initialPayload.title),
+  );
+  const [createdCategories, setCreatedCategories] = useState<Taxonomy[]>([]);
+  const [createdConcerns, setCreatedConcerns] = useState<Taxonomy[]>([]);
 
-  const dirty = useMemo(() => JSON.stringify(payload) !== saved, [payload, saved]);
-  // Aviso ao sair com alterações não salvas.
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  const payloadJson = useMemo(() => JSON.stringify(payload), [payload]);
+  const payloadDirty = payloadJson !== saved;
+  const slugDirty = hasSlug && !!slugify(slugValue) && slugify(slugValue) !== savedSlug;
+  const dirty = payloadDirty || slugDirty;
+  // Outra aba/pessoa salvou uma revisão mais nova que a deste editor.
+  const staleExternal = entry.latestRevision > revision;
+
+  const draftValue = useMemo<DraftValue>(() => ({ payload, slug: slugValue }), [payload, slugValue]);
+  const [pendingRestore, setPendingRestore] = useState(true);
+  const localDraft = useLocalDraft<DraftValue>(draftKey("conteudo", entry.id), {
+    value: draftValue,
+    // Enquanto há um rascunho antigo para decidir, não sobrescreve.
+    dirty: dirty && !pendingRestore,
+    baseRevision: revision,
+  });
+  const found = localDraft.found;
+  const initialPayloadJson = useMemo(() => JSON.stringify(props.initialPayload), [props.initialPayload]);
+  const restorable = useMemo(() => {
+    if (!found) return null;
+    const draftJson = JSON.stringify(found.value.payload);
+    // Diferente do que veio do servidor E do que já está na tela.
+    const differsFromServer = draftJson !== initialPayloadJson || found.value.slug !== entry.slug;
+    const differsFromScreen = draftJson !== payloadJson || found.value.slug !== slugValue;
+    return differsFromServer && differsFromScreen ? found : null;
+  }, [found, initialPayloadJson, entry.slug, payloadJson, slugValue]);
+  if (pendingRestore && !restorable && hydrated) setPendingRestore(false);
+
+  useUnsavedChangesGuard(dirty, { hasLocalDraft: true });
 
   const set = <K extends keyof VersionPayload>(key: K, value: VersionPayload[K]) =>
     setPayload((p) => ({ ...p, [key]: value }));
@@ -97,7 +145,13 @@ export function EntryEditor(props: EditorProps) {
   const d = payload.data as Record<string, string | undefined>;
   const det = payload.details as Record<string, unknown>;
 
-  async function run<T>(label: string, fn: () => Promise<T>) {
+  function onTitle(title: string) {
+    set("title", title);
+    if (slugAuto && slugify(title)) setSlugValue(slugify(title));
+  }
+
+  async function run<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
+    if (busy) return undefined;
     setBusy(label);
     setMessage(null);
     try {
@@ -107,35 +161,124 @@ export function EntryEditor(props: EditorProps) {
     }
   }
 
-  async function onSave() {
-    await run("save", async () => {
-      const res = await saveVersionAction({ entryId: entry.id, type: entry.type, baseRevision: revision, payload });
+  /** Leva o foco ao primeiro campo com erro (depois de renderizar). */
+  function focusFirstError() {
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>("#editor-conteudo [aria-invalid=true], #editor-conteudo .border-danger [data-block-toggle]");
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.focus({ preventScroll: true });
+    });
+  }
+
+  /** Salva versão (se mudou) e endereço (se mudou). Devolve a versão atual. */
+  async function save(): Promise<SaveResult> {
+    if (slugDirty && !neverPublished) {
+      const ok = await confirmDialog(
+        `O endereço vai mudar de “${savedSlug}” para “${slugify(slugValue)}”. Quem acessar o endereço antigo será redirecionado (301) para o novo. Continuar?`,
+        { confirmLabel: "Mudar endereço e salvar" },
+      );
+      if (!ok) return null;
+    }
+    let current: SaveResult = { revision, versionId };
+    const snapshot = payload;
+    const snapshotJson = payloadJson;
+    if (payloadDirty) {
+      const res = await saveVersionAction({ entryId: entry.id, type: entry.type, baseRevision: revision, payload: snapshot });
       if (!res.ok) {
         setIssues(Object.fromEntries((res.issues ?? []).map((i) => [i.path, i.message])));
         if (res.kind === "conflict") setConflict(true);
+        const count = res.issues?.length ?? 0;
         setMessage({ tone: "error", text: res.message, list: res.issues?.slice(0, 8).map((i) => i.message) });
-        return;
+        toast(count ? `Não foi salvo: ${count} campo(s) para corrigir.` : res.message, "error");
+        focusFirstError();
+        return null;
       }
+      current = { revision: res.data.revision, versionId: res.data.versionId };
       setIssues({});
       setRevision(res.data.revision);
       setVersionId(res.data.versionId);
-      setSaved(JSON.stringify(payload));
-      setMessage({ tone: "success", text: `Salvo como revisão ${res.data.revision}. O site só muda quando você publicar.` });
-      router.refresh();
+      setSaved(snapshotJson);
+    }
+    if (slugDirty) {
+      const nextSlug = slugify(slugValue);
+      const res = await changeSlugAction(entry.id, nextSlug);
+      if (!res.ok) {
+        setIssues((cur) => ({ ...cur, slug: res.message }));
+        toast(`Endereço não alterado: ${res.message}`, "error");
+        focusFirstError();
+        if (payloadDirty) router.refresh();
+        return null;
+      }
+      setSlugValue(nextSlug);
+      setSavedSlug(nextSlug);
+      setIssues((cur) => {
+        const next = { ...cur };
+        delete next.slug;
+        return next;
+      });
+    }
+    localDraft.discard();
+    router.refresh();
+    return current;
+  }
+
+  async function onSave() {
+    if (!dirty) {
+      toast("Nada novo para salvar.", "info", 2000);
+      return;
+    }
+    if (conflict || isArchived) return;
+    await run("save", async () => {
+      const res = await save();
+      if (res) toast(payloadDirty ? `Salvo (revisão ${res.revision}). O site só muda quando você publicar.` : "Endereço alterado.");
+    });
+  }
+
+  useSaveShortcut(() => void onSave());
+
+  async function onPreview() {
+    if (!dirty) {
+      window.open(`/admin/previa/${versionId}`, "_blank", "noopener");
+      return;
+    }
+    // Abre a aba já (bloqueadores de pop-up), salva e só então carrega a prévia.
+    const win = window.open("about:blank", "_blank");
+    await run("preview", async () => {
+      const res = await save();
+      if (!res) {
+        win?.close();
+        return;
+      }
+      toast(`Salvo (revisão ${res.revision}) e aberto na prévia.`);
+      const url = `/admin/previa/${res.versionId}`;
+      if (win) {
+        win.opener = null;
+        win.location.href = url;
+      } else {
+        window.open(url, "_blank", "noopener");
+      }
     });
   }
 
   async function onPublish() {
     await run("publish", async () => {
-      const check = await checkPublishAction(versionId);
+      // Salva antes, se preciso: "Salvar e publicar" num clique.
+      let current: SaveResult = { revision, versionId };
+      if (dirty) {
+        current = await save();
+        if (!current) return;
+      }
+      const check = await checkPublishAction(current.versionId);
       if (!check.ok) return setMessage({ tone: "error", text: check.message });
       if (check.data.problems.length) {
-        return setMessage({ tone: "error", text: "Ainda não dá para publicar:", list: check.data.problems });
+        setMessage({ tone: "error", text: "Ainda não dá para publicar:", list: check.data.problems });
+        toast("Ainda não dá para publicar: veja os itens indicados.", "error");
+        return;
       }
-      if (!(await confirmDialog(`Publicar a revisão ${revision}? Ela substituirá a versão no ar em até 1 minuto.`, { confirmLabel: "Publicar" }))) return;
-      const res = await publishAction(entry.id, versionId);
+      if (!(await confirmDialog(`Publicar a revisão ${current.revision}? Ela substituirá a versão no ar em até 1 minuto.`, { confirmLabel: "Publicar" }))) return;
+      const res = await publishAction(entry.id, current.versionId);
       if (!res.ok) return setMessage({ tone: "error", text: res.message, list: res.problems });
-      setMessage({ tone: "success", text: `Revisão ${revision} publicada.` });
+      toast(`Revisão ${current.revision} publicada. O site atualiza em até 1 minuto.`);
       router.refresh();
     });
   }
@@ -151,7 +294,7 @@ export function EntryEditor(props: EditorProps) {
       const fn = { unpublish: unpublishAction, archive: archiveAction, unarchive: unarchiveAction }[kind];
       const res = await fn(entry.id);
       if (!res.ok) return setMessage({ tone: "error", text: res.message });
-      setMessage({ tone: "success", text: "Feito." });
+      toast({ unpublish: "Conteúdo despublicado.", archive: "Conteúdo arquivado.", unarchive: "Conteúdo fora do arquivo." }[kind]);
       router.refresh();
     });
   }
@@ -160,140 +303,149 @@ export function EntryEditor(props: EditorProps) {
     const slug = await promptDialog("Endereço (slug) da cópia:", `${entry.slug}-copia`, "Endereço (slug)");
     if (!slug) return;
     await run("duplicate", async () => {
-      const res = await duplicateAction(entry.id, slug);
+      const res = await duplicateAction(entry.id, slugify(slug));
       if (!res.ok) return setMessage({ tone: "error", text: res.message });
+      toast("Cópia criada como rascunho.");
       router.push(`/admin/conteudo/${meta.segment}/${res.data.id}`);
     });
   }
 
-  async function onChangeSlug() {
-    const slug = await promptDialog(
-      "Novo endereço (slug). Se já foi publicado, o endereço antigo redirecionará (301) para o novo.",
-      entry.slug,
-      "Endereço (slug)",
-    );
-    if (!slug || slug === entry.slug) return;
-    await run("slug", async () => {
-      const res = await changeSlugAction(entry.id, slug);
-      if (!res.ok) return setMessage({ tone: "error", text: res.message });
-      setMessage({ tone: "success", text: "Endereço alterado." });
-      router.refresh();
-    });
-  }
-
-  async function onApplySlug() {
-    const slug = slugValue.trim();
-    if (!slug || slug === entry.slug) return;
-    await run("slug", async () => {
-      const res = await changeSlugAction(entry.id, slug);
-      if (!res.ok) return setMessage({ tone: "error", text: res.message });
-      setMessage({ tone: "success", text: "Endereço alterado. O endereço antigo redirecionará para o novo." });
-      router.refresh();
-    });
+  function restoreDraft() {
+    if (!restorable) return;
+    setPayload(restorable.value.payload);
+    if (hasSlug) {
+      setSlugValue(restorable.value.slug);
+      setSlugAuto(false);
+    }
+    localDraft.dismiss();
+    setPendingRestore(false);
+    toast("Rascunho local restaurado. Confira e clique em Salvar.", "info");
   }
 
   const path = entry.type === "landing" && entry.slug === "black"
     ? "/black"
     : publicPath(entry.type, entry.slug);
+  const draftPath = hasSlug ? publicPath(entry.type, slugify(slugValue) || entry.slug) : path;
   const disabled = !hydrated || busy !== null;
-  const isArchived = entry.lifecycleStatus === "archived";
   const unpublishedChanges = entry.publishedRevision !== null && entry.publishedRevision !== revision;
+  const canPublishNow = !isArchived && !conflict && (dirty || entry.publishedRevision !== revision || entry.lifecycleStatus !== "published");
 
-  const actionBar = (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={buttonPrimary} disabled={disabled || !dirty || isArchived || conflict} onClick={onSave}>
-        {busy === "save" ? "Salvando…" : "Salvar"}
-      </button>
-      {!isArchived ? (
-        <button type="button" className={buttonSecondary} disabled={disabled || dirty || conflict} onClick={onPublish}
-          title={dirty ? "Salve antes de publicar" : undefined}>
-          {busy === "publish" ? "Publicando…" : `Publicar revisão ${revision}`}
-        </button>
-      ) : null}
-      <Link href={`/admin/previa/${versionId}`} target="_blank" rel="noopener" className={buttonSecondary} aria-disabled={dirty}>
-        Prévia{dirty ? " (última salva)" : ""}
-      </Link>
-    </div>
-  );
+  const titleLabel = entry.type === "faq" ? "Pergunta" : entry.type === "team_member" ? "Nome" : entry.type === "testimonial" ? "Identificação interna" : "Título";
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <StatusBadge status={entry.lifecycleStatus} />
-          <span className="text-muted">
-            Revisão {revision}
-            {entry.publishedRevision !== null ? ` · no ar: revisão ${entry.publishedRevision}` : " · nunca publicado"}
-          </span>
-          {unpublishedChanges ? <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">há revisão não publicada</span> : null}
-          {dirty ? <span role="status" className="rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger">alterações não salvas</span> : null}
-        </div>
-        {actionBar}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <Link className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4" href={`/admin/conteudo/${meta.segment}/${entry.id}/historico`}>Histórico</Link>
-          {entry.type !== "home" ? (
-            <>
-              <button type="button" disabled={disabled || dirty} onClick={onDuplicate} className="min-h-11 font-semibold text-brand-800 underline underline-offset-4">Duplicar</button>
-              <button type="button" disabled={disabled || dirty} onClick={onChangeSlug} className="min-h-11 font-semibold text-brand-800 underline underline-offset-4">Alterar endereço</button>
-            </>
-          ) : null}
-          {entry.lifecycleStatus === "published" ? (
-            <button type="button" disabled={disabled || dirty} onClick={() => lifecycle("unpublish")} className="min-h-11 font-semibold text-danger underline underline-offset-4">Despublicar</button>
-          ) : null}
-          {entry.type !== "home" && !isArchived ? (
-            <button type="button" disabled={disabled || dirty} onClick={() => lifecycle("archive")} className="min-h-11 font-semibold text-danger underline underline-offset-4">Arquivar</button>
-          ) : null}
-          {isArchived ? (
-            <button type="button" disabled={disabled || dirty} onClick={() => lifecycle("unarchive")} className="min-h-11 font-semibold text-brand-800 underline underline-offset-4">Tirar do arquivo</button>
-          ) : null}
-          {path && entry.lifecycleStatus === "published" ? (
-            <a className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4" href={path} target="_blank" rel="noopener">Ver no site</a>
-          ) : null}
-        </div>
-        {message ? (
-          <Alert tone={message.tone}>
-            <p>{message.text}</p>
-            {message.list?.length ? <ul className="mt-1 list-disc pl-5">{message.list.map((t) => <li key={t}>{t}</li>)}</ul> : null}
-            {conflict ? (
-              <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
-                Recarregar a versão mais nova (descarta o que não foi salvo)
+    <div id="editor-conteudo" className="flex flex-col gap-6">
+      {/* Barra fixa: estado + ações sempre à mão (Ctrl+S salva). */}
+      <div className="sticky top-0 z-30 -mx-4 border-b border-line bg-surface/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-surface/80 sm:mx-0 sm:rounded-[var(--radius-card)] sm:border sm:bg-surface-raised/95 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="status" aria-live="polite">
+            <StatusBadge status={entry.lifecycleStatus} />
+            <span className="text-muted">
+              Revisão {revision}
+              {entry.publishedRevision !== null ? ` · no ar: ${entry.publishedRevision}` : " · nunca publicado"}
+            </span>
+            {dirty ? (
+              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">alterações não salvas</span>
+            ) : unpublishedChanges ? (
+              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">salvo, ainda não publicado</span>
+            ) : (
+              <span className="rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success">tudo salvo</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={buttonSecondary} disabled={disabled} onClick={() => void onPreview()}
+              title={dirty ? "Salva as alterações e abre a prévia em nova aba" : "Abre a prévia em nova aba"}>
+              {busy === "preview" ? "Abrindo…" : "Prévia ↗"}
+            </button>
+            <button type="button" className={buttonSecondary} disabled={disabled || !dirty || isArchived || conflict} onClick={() => void onSave()}
+              aria-keyshortcuts="Control+S" title="Salvar (Ctrl+S)">
+              {busy === "save" ? "Salvando…" : "Salvar"}
+            </button>
+            {!isArchived ? (
+              <button type="button" className={buttonPrimary} disabled={disabled || !canPublishNow} onClick={() => void onPublish()}>
+                {busy === "publish" ? "Publicando…" : dirty ? "Salvar e publicar" : `Publicar revisão ${revision}`}
               </button>
             ) : null}
-          </Alert>
-        ) : null}
-        {entry.schemaMismatch ? (
-          <Alert tone="info">Este conteúdo foi salvo num formato de blocos antigo. Revise os blocos antes de salvar.</Alert>
-        ) : null}
-        {isArchived ? <Alert tone="info">Conteúdo arquivado: tire do arquivo para editar ou publicar.</Alert> : null}
+          </div>
+        </div>
       </div>
 
-      <fieldset disabled={isArchived} className="flex flex-col gap-6">
-        <section aria-labelledby="dados-gerais" className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
+      {restorable ? (
+        <Alert tone="info">
+          <p className="font-semibold">Encontramos um rascunho não salvo deste conteúdo, de {formatDateTime(new Date(restorable.savedAt).toISOString())}.</p>
+          {restorable.baseRevision !== revision ? (
+            <p className="mt-1">Ele foi feito sobre a revisão {restorable.baseRevision}; a atual é a {revision}. Confira antes de salvar.</p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className={buttonPrimary} onClick={restoreDraft}>Restaurar rascunho</button>
+            <button type="button" className={buttonSecondary} onClick={() => {
+              localDraft.discard();
+              setPendingRestore(false);
+            }}>Descartar</button>
+          </div>
+        </Alert>
+      ) : null}
+
+      {staleExternal && !conflict ? (
+        <Alert tone="info">
+          <p>Este conteúdo foi salvo em outra aba ou por outra pessoa (revisão {entry.latestRevision}).</p>
+          <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
+            Carregar a versão mais nova (descarta o que não foi salvo aqui)
+          </button>
+        </Alert>
+      ) : null}
+
+      {message ? (
+        <Alert tone={message.tone}>
+          <p>{message.text}</p>
+          {message.list?.length ? <ul className="mt-1 list-disc pl-5">{message.list.map((t) => <li key={t}>{t}</li>)}</ul> : null}
+          {conflict ? (
+            <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
+              Recarregar a versão mais nova (descarta o que não foi salvo)
+            </button>
+          ) : null}
+        </Alert>
+      ) : null}
+      {entry.schemaMismatch ? (
+        <Alert tone="info">Este conteúdo foi salvo num formato de blocos antigo. Revise os blocos antes de salvar.</Alert>
+      ) : null}
+      {isArchived ? <Alert tone="info">Conteúdo arquivado: tire do arquivo para editar ou publicar.</Alert> : null}
+
+      <fieldset disabled={isArchived} className="flex min-w-0 flex-col gap-6">
+        <section aria-labelledby="dados-gerais" className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-5">
           <h2 id="dados-gerais" className="text-lg font-semibold text-brand-800">Dados gerais</h2>
-          <TextInput
-            label={entry.type === "faq" ? "Pergunta" : entry.type === "team_member" ? "Nome" : entry.type === "testimonial" ? "Identificação interna" : "Título"}
-            value={payload.title} maxLength={200} required error={issues.title}
-            onChange={(v) => set("title", v ?? "")}
-          />
+          <TextInput label={titleLabel} value={payload.title} maxLength={200} required error={issues.title}
+            onChange={(v) => onTitle(v ?? "")} />
           {entry.type !== "faq" && entry.type !== "testimonial" ? (
-            <TextArea label="Resumo" value={payload.summary} maxLength={500} error={issues.summary}
-              hint="Usado em listagens e como descrição padrão." onChange={(v) => set("summary", v)} />
+            <TextArea label="Resumo" value={payload.summary} maxLength={500} error={issues.summary} recommended={SEO_DESCRIPTION_RECOMMENDED}
+              hint="Usado em listagens e como descrição padrão para buscadores." onChange={(v) => set("summary", v)} />
           ) : null}
-          {entry.type !== "home" ? (
-            <p className="text-sm text-muted">
-              Endereço: <code className="rounded bg-brand-50 px-1">{path ?? entry.slug}</code>
-            </p>
-          ) : null}
-          {entry.type === "landing" ? (
-            <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
-              <TextInput label="Slug da página" value={slugValue} maxLength={120}
-                hint="Use letras minúsculas, números e hífens. Ex.: black-friday"
-                onChange={(value) => setSlugValue(value ?? "")} />
-              <button type="button" className={buttonSecondary}
-                disabled={disabled || dirty || !slugValue.trim() || slugValue.trim() === entry.slug}
-                onClick={onApplySlug}>
-                {busy === "slug" ? "Alterando…" : "Alterar endereço"}
-              </button>
+          {hasSlug ? (
+            <div className="flex flex-col gap-2">
+              <TextInput
+                label={meta.publicPrefix ? "Endereço (slug)" : "Identificador interno (slug)"}
+                value={slugValue}
+                maxLength={120}
+                spellCheck={false}
+                error={issues.slug}
+                hint={
+                  meta.publicPrefix
+                    ? `${draftPath ?? ""}${!neverPublished ? " · Ao mudar, o endereço antigo redireciona (301) para o novo." : ""}`
+                    : "Este tipo não tem página própria no site."
+                }
+                onChange={(v) => {
+                  setSlugAuto(false);
+                  setSlugValue(normalizeSlugInput(v ?? ""));
+                }}
+                onBlur={() => setSlugValue((s) => slugify(s) || entry.slug)}
+              />
+              {neverPublished && entry.type !== "landing" ? (
+                <Checkbox label="Gerar o endereço automaticamente a partir do título" checked={slugAuto}
+                  hint="Sem acentos e em minúsculas. Desmarca sozinho se você editar o endereço."
+                  onChange={(on) => {
+                    setSlugAuto(on);
+                    if (on) setSlugValue(slugify(payload.title));
+                  }} />
+              ) : null}
             </div>
           ) : null}
         </section>
@@ -309,8 +461,9 @@ export function EntryEditor(props: EditorProps) {
           issues={issues}
           refOptions={props.refOptions}
           mediaOptions={props.mediaOptions}
-          categories={props.categories}
-          concerns={props.concerns}
+          categories={[...props.categories, ...createdCategories]}
+          concerns={[...props.concerns, ...createdConcerns]}
+          onTaxonomyCreated={(kind, item) => (kind === "categories" ? setCreatedCategories : setCreatedConcerns)((list) => [...list, item])}
         />
 
         {meta.usesBlocks ? (
@@ -326,21 +479,45 @@ export function EntryEditor(props: EditorProps) {
         ) : null}
 
         {meta.publicPrefix ? (
-          <section aria-labelledby="seo" className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
-            <h2 id="seo" className="text-lg font-semibold text-brand-800">SEO</h2>
-            <TextInput label="Título para buscadores" value={payload.seo.title} maxLength={70} error={issues["seo.title"]}
-              hint="Até 70 caracteres. Vazio = título do conteúdo." onChange={(v) => set("seo", { ...payload.seo, title: v })} />
-            <TextArea label="Descrição para buscadores" value={payload.seo.description} maxLength={170} error={issues["seo.description"]}
-              hint="Até 170 caracteres. Vazio = resumo." onChange={(v) => set("seo", { ...payload.seo, description: v })} />
-            <MediaPicker label="Imagem de compartilhamento" value={payload.seo.mediaId} options={props.mediaOptions}
-              onChange={(v) => set("seo", { ...payload.seo, mediaId: v })} />
-            <Checkbox label="Não indexar (noindex)" hint="Recomendado para campanhas temporárias até decisão editorial."
-              checked={payload.seo.noindex ?? false} onChange={(v) => set("seo", { ...payload.seo, noindex: v || undefined })} />
-          </section>
+          <SeoPanel
+            seo={payload.seo}
+            onChange={(seo) => set("seo", seo)}
+            title={payload.title}
+            summary={payload.summary}
+            path={draftPath}
+            coverMediaId={entry.type === "landing" ? undefined : d.mediaId}
+            mediaOptions={props.mediaOptions}
+            issues={issues}
+          />
         ) : null}
       </fieldset>
 
-      <div className="rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">{actionBar}</div>
+      <section aria-labelledby="mais-acoes" className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-surface-raised p-5">
+        <h2 id="mais-acoes" className="text-base font-semibold text-brand-800">Mais ações</h2>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <Link className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4" href={`/admin/conteudo/${meta.segment}/${entry.id}/historico`}>Histórico de versões</Link>
+          {path && entry.lifecycleStatus === "published" ? (
+            <a className="inline-flex min-h-11 items-center font-semibold text-brand-800 underline underline-offset-4" href={path} target="_blank" rel="noopener">Ver no site ↗</a>
+          ) : null}
+          {entry.type !== "home" ? (
+            <button type="button" disabled={disabled || dirty} onClick={() => void onDuplicate()} className="min-h-11 font-semibold text-brand-800 underline underline-offset-4 disabled:opacity-50"
+              title={dirty ? "Salve antes de duplicar" : undefined}>Duplicar</button>
+          ) : null}
+          {entry.lifecycleStatus === "published" ? (
+            <button type="button" disabled={disabled || dirty} onClick={() => void lifecycle("unpublish")} className="min-h-11 font-semibold text-danger underline underline-offset-4 disabled:opacity-50">Despublicar</button>
+          ) : null}
+          {entry.type !== "home" && !isArchived ? (
+            <button type="button" disabled={disabled || dirty} onClick={() => void lifecycle("archive")} className="min-h-11 font-semibold text-danger underline underline-offset-4 disabled:opacity-50">Arquivar</button>
+          ) : null}
+          {isArchived ? (
+            <button type="button" disabled={disabled} onClick={() => void lifecycle("unarchive")} className="min-h-11 font-semibold text-brand-800 underline underline-offset-4">Tirar do arquivo</button>
+          ) : null}
+        </div>
+        <p className="text-xs text-muted">
+          Atalho: <kbd className="rounded border border-line px-1">Ctrl</kbd>+<kbd className="rounded border border-line px-1">S</kbd> salva.
+          O que você digita fica guardado neste navegador até salvar.
+        </p>
+      </section>
     </div>
   );
 }
@@ -358,6 +535,7 @@ function TypeFields(props: {
   mediaOptions: MediaOption[];
   categories: Taxonomy[];
   concerns: Taxonomy[];
+  onTaxonomyCreated: (kind: TaxonomyKind, item: Taxonomy) => void;
 }) {
   const { type, d, det, setData, setDetail, issues, payload, setPayload } = props;
   const setRelations = (key: "categories" | "concerns" | "treatments", ids: string[]) =>
@@ -368,7 +546,7 @@ function TypeFields(props: {
   );
 
   const wrap = (title: string, children: React.ReactNode) => (
-    <section className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
+    <section className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-5">
       <h2 className="text-lg font-semibold text-brand-800">{title}</h2>
       {children}
     </section>
@@ -379,8 +557,10 @@ function TypeFields(props: {
       return wrap("Tratamento", (
         <>
           {cover}
-          <TaxonomyChecks label="Categorias" items={props.categories} value={payload.relations.categories} onChange={(ids) => setRelations("categories", ids)} />
-          <TaxonomyChecks label="Objetivos (o que a pessoa deseja tratar)" items={props.concerns} value={payload.relations.concerns} onChange={(ids) => setRelations("concerns", ids)} />
+          <TaxonomyChecks kind="categories" label="Categorias" items={props.categories} value={payload.relations.categories}
+            onChange={(ids) => setRelations("categories", ids)} onCreated={(item) => props.onTaxonomyCreated("categories", item)} />
+          <TaxonomyChecks kind="concerns" label="Objetivos (o que a pessoa deseja tratar)" items={props.concerns} value={payload.relations.concerns}
+            onChange={(ids) => setRelations("concerns", ids)} onCreated={(item) => props.onTaxonomyCreated("concerns", item)} />
         </>
       ));
     case "promotion":
@@ -464,12 +644,21 @@ function TypeFields(props: {
   }
 }
 
-function TaxonomyChecks(props: { label: string; items: Taxonomy[]; value: string[]; onChange: (ids: string[]) => void }) {
+function TaxonomyChecks(props: {
+  kind: TaxonomyKind;
+  label: string;
+  items: Taxonomy[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+  onCreated: (item: Taxonomy) => void;
+}) {
+  const [creating, setCreating] = useState(false);
+  const noun = props.kind === "categories" ? "categoria" : "objetivo";
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="text-sm font-semibold">{props.label}</legend>
       {props.items.length === 0 ? (
-        <p className="text-sm text-muted">Nenhuma cadastrada. Crie em <Link className="underline" href="/admin/taxonomias">Categorias e objetivos</Link>.</p>
+        <p className="text-sm text-muted">Nenhum(a) {noun} cadastrado(a) ainda.</p>
       ) : (
         <div className="grid gap-1 sm:grid-cols-2">
           {props.items.map((t) => (
@@ -488,6 +677,22 @@ function TaxonomyChecks(props: { label: string; items: Taxonomy[]; value: string
           ))}
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => setCreating(true)}
+          className="min-h-11 rounded-[var(--radius-control)] border border-dashed border-brand-700 px-3 text-sm font-semibold text-brand-800 hover:bg-brand-50">
+          + {props.kind === "categories" ? "Nova categoria" : "Novo objetivo"}
+        </button>
+        <Link className="text-sm text-muted underline underline-offset-4" href="/admin/taxonomias" target="_blank" rel="noopener">Gerenciar todas ↗</Link>
+      </div>
+      <QuickTaxonomyDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        kind={props.kind}
+        onCreated={(item) => {
+          props.onCreated(item);
+          props.onChange([...props.value, item.id]);
+        }}
+      />
     </fieldset>
   );
 }

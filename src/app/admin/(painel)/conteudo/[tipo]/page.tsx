@@ -14,6 +14,8 @@ import {
 } from "@/lib/cms/content-types";
 import { AdminMain, EmptyState, PageHeader, StatusBadge, formatDateTime } from "@/components/admin/ui";
 import { buttonPrimary, buttonSecondary } from "@/components/ui/form";
+import { ListFilters } from "@/components/admin/content-list/list-filters";
+import { RowActions } from "@/components/admin/content-list/row-actions";
 
 export const metadata: Metadata = { title: "Conteúdo" };
 
@@ -93,7 +95,7 @@ async function ContentList({
     <>
       <PageHeader
         title={meta.plural}
-        description={`${total} item(ns)`}
+        description={`${total} item(ns)${q ? ` para “${q}”` : ""}`}
         actions={
           <Link href={`/admin/conteudo/${meta.segment}/novo`} className={buttonPrimary}>
             Novo: {meta.label.toLowerCase()}
@@ -101,55 +103,61 @@ async function ContentList({
         }
       />
 
-      <form method="get" role="search" className="mb-4 grid gap-3 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="busca" className="text-sm font-semibold">Buscar</label>
-          <input id="busca" name="q" defaultValue={q} type="search" maxLength={80} placeholder="Título ou endereço"
-            className="min-h-11 rounded-[var(--radius-control)] border border-line bg-surface-raised px-3" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="estado" className="text-sm font-semibold">Estado</label>
-          <select id="estado" name="status" defaultValue={status} className="min-h-11 rounded-[var(--radius-control)] border border-line bg-surface-raised px-3">
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>{s === "all" ? "Todos (exceto arquivados)" : LIFECYCLE_LABEL[s]}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="ordem" className="text-sm font-semibold">Ordenar</label>
-          <select id="ordem" name="ordem" defaultValue={sort} className="min-h-11 rounded-[var(--radius-control)] border border-line bg-surface-raised px-3">
-            {Object.entries(SORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-        </div>
-        <button type="submit" className={buttonSecondary}>Filtrar</button>
-      </form>
+      <ListFilters
+        q={q}
+        status={status}
+        sort={sort}
+        statuses={STATUSES.map((st) => ({ value: st, label: st === "all" ? "Todos (exceto arquivados)" : LIFECYCLE_LABEL[st] }))}
+        sorts={Object.entries(SORTS).map(([value, label]) => ({ value, label }))}
+      />
 
       {rows.length === 0 ? (
         <EmptyState>
-          {q || status !== "all" ? "Nada encontrado com esses filtros." : `Nenhum(a) ${meta.label.toLowerCase()} ainda.`}
+          {q || status !== "all" ? (
+            <p>Nada encontrado com esses filtros.</p>
+          ) : (
+            <>
+              <p>Nenhum(a) {meta.label.toLowerCase()} ainda.</p>
+              <Link href={`/admin/conteudo/${meta.segment}/novo`} className={`${buttonPrimary} mt-4`}>
+                Criar o primeiro
+              </Link>
+            </>
+          )}
         </EmptyState>
       ) : (
-        <ul className="divide-y divide-line rounded-[var(--radius-card)] border border-line bg-surface-raised">
+        <ul className="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface-raised">
           {rows.map((row) => {
             if (!row.id || !row.lifecycle_status) return null;
             const path = row.slug ? publicPath(type, row.slug) : null;
             const hasDraft = row.published_revision !== null && row.published_revision !== row.latest_revision;
             return (
-              <li key={row.id}>
-                <Link href={`/admin/conteudo/${meta.segment}/${row.id}`} className="flex min-h-11 flex-col gap-1 px-4 py-3 hover:bg-brand-50 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="min-w-0">
-                    <span className="block font-medium text-ink">{row.title}</span>
-                    {path ? <span className="block truncate text-xs text-muted">{path}</span> : null}
-                  </span>
+              <li key={row.id} className="flex flex-col gap-1 px-2 py-1 hover:bg-brand-50/60 lg:flex-row lg:items-center">
+                <Link href={`/admin/conteudo/${meta.segment}/${row.id}`} className="flex min-h-12 min-w-0 flex-1 flex-col justify-center rounded-[var(--radius-control)] px-2 py-2">
+                  <span className="block font-medium text-ink">{row.title || "(sem título)"}</span>
                   <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                    {type === "promotion" ? (
-                      <PromotionBadge window={windows.get(row.published_version_id ?? row.latest_version_id ?? "")} now={now} />
-                    ) : null}
-                    {hasDraft ? <span className="rounded-full bg-gold-100 px-2 py-0.5 font-semibold text-gold-700">alterações não publicadas</span> : null}
-                    <StatusBadge status={row.lifecycle_status} />
-                    <span>{formatDateTime(row.updated_at)}</span>
+                    {path ? <span className="truncate">{path}</span> : null}
+                    <span>· {formatDateTime(row.updated_at)}</span>
                   </span>
                 </Link>
+                <span className="flex flex-wrap items-center gap-2 px-2 text-xs text-muted">
+                  {type === "promotion" ? (
+                    <PromotionBadge window={windows.get(row.published_version_id ?? row.latest_version_id ?? "")} now={now} />
+                  ) : null}
+                  {hasDraft ? <span className="rounded-full bg-gold-100 px-2 py-0.5 font-semibold text-gold-700">alterações não publicadas</span> : null}
+                  <StatusBadge status={row.lifecycle_status} />
+                </span>
+                <RowActions
+                  id={row.id}
+                  title={row.title ?? ""}
+                  slug={row.slug}
+                  segment={meta.segment}
+                  status={row.lifecycle_status}
+                  latestVersionId={row.latest_version_id}
+                  latestRevision={row.latest_revision}
+                  publishedRevision={row.published_revision}
+                  publicPath={path}
+                  canDuplicate
+                />
               </li>
             );
           })}

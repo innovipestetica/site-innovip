@@ -56,8 +56,9 @@ async function Editor({ params }: { params: PageProps<"/admin/conteudo/[tipo]/[i
       </nav>
       <PageHeader title={entry.payload.title || meta.label} description={meta.label} />
       <EntryEditor
-        // key: recria o estado do editor quando outra revisão é carregada
-        key={`${entry.id}:${entry.latestRevision}`}
+        // key só pelo id: salvar não recria o editor (mantém foco e posição).
+        // Revisão mais nova vinda de fora é detectada dentro do editor.
+        key={entry.id}
         entry={{
           id: entry.id,
           type: entry.type,
@@ -66,6 +67,7 @@ async function Editor({ params }: { params: PageProps<"/admin/conteudo/[tipo]/[i
           latestRevision: entry.latestRevision,
           latestVersionId: entry.latestVersionId,
           publishedRevision: entry.publishedRevision,
+          firstPublishedAt: entry.firstPublishedAt,
           schemaMismatch: entry.schemaMismatch,
         }}
         initialPayload={entry.payload}

@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { toast } from "@/components/admin/toast";
+import { useSaveShortcut, useUnsavedChangesGuard } from "@/components/admin/use-unsaved";
 import { Alert, buttonPrimary, buttonSecondary } from "@/components/ui/form";
 import { useHydrated } from "@/components/ui/use-hydrated";
 import { Select, TextArea, TextInput } from "@/components/admin/editor/fields";
@@ -21,12 +23,11 @@ export function SettingsForm({ revision, initial }: { revision: number; initial:
   const [pending, setPending] = useState(false);
   const dirty = useMemo(() => JSON.stringify(s) !== saved, [s, saved]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [dirty]);
+  useUnsavedChangesGuard(dirty);
+  useSaveShortcut(() => {
+    if (!dirty) return toast("Nada novo para salvar.", "info", 2000);
+    if (!pending) void onSave();
+  });
 
   const set = <K extends keyof SiteSettings>(k: K, v: SiteSettings[K]) => setS((p) => ({ ...p, [k]: v }));
   const setAddr = (k: keyof NonNullable<SiteSettings["address"]>, v: string | undefined) =>
@@ -42,19 +43,26 @@ export function SettingsForm({ revision, initial }: { revision: number; initial:
     if (!res.ok) {
       setIssues(Object.fromEntries((res.issues ?? []).map((i) => [i.path, i.message])));
       setMessage({ tone: "error", text: res.message });
+      toast(res.issues?.length ? `Não foi salvo: ${res.issues.length} campo(s) para corrigir.` : res.message, "error");
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>("#form-configuracoes [aria-invalid=true]");
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.focus({ preventScroll: true });
+      });
       return;
     }
     setIssues({});
     setSaved(JSON.stringify(s));
-    setMessage({ tone: "success", text: "Configurações salvas. O site é atualizado em até 1 minuto." });
+    setMessage(null);
+    toast("Configurações salvas. O site é atualizado em até 1 minuto.");
     router.refresh();
   }
 
-  const card = "flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4";
+  const card = "flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-5";
   const h2 = "text-lg font-semibold text-brand-800";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div id="form-configuracoes" className="flex flex-col gap-6">
       <section className={card}>
         <h2 className={h2}>Clínica</h2>
         <TextInput label="Nome comercial" value={s.business_name} maxLength={80} error={issues.business_name} onChange={(v) => set("business_name", v)} />
@@ -152,13 +160,18 @@ export function SettingsForm({ revision, initial }: { revision: number; initial:
         <TextArea label="Descrição padrão" value={s.seo_default_description} maxLength={170} onChange={(v) => set("seo_default_description", v)} />
       </section>
 
-      <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
+      {/* Barra fixa no rodapé enquanto há alterações (Ctrl+S também salva). */}
+      <div className={`flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-surface-raised/95 p-4 backdrop-blur ${dirty ? "sticky bottom-3 z-20 shadow-lg" : ""}`}>
         {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
-        <div className="flex items-center gap-3">
-          <button type="button" className={buttonPrimary} disabled={!hydrated || pending || !dirty} onClick={onSave}>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className={buttonPrimary} disabled={!hydrated || pending || !dirty} onClick={onSave}
+            aria-keyshortcuts="Control+S" title="Salvar (Ctrl+S)">
             {pending ? "Salvando…" : "Salvar configurações"}
           </button>
-          {dirty ? <span role="status" className="text-sm font-semibold text-danger">alterações não salvas</span> : null}
+          <span role="status" className={`text-sm font-semibold ${dirty ? "text-gold-700" : "text-success"}`}>
+            {dirty ? "Alterações não salvas" : "Tudo salvo"}
+          </span>
+          <span className="ml-auto text-xs text-muted">Atalho: Ctrl+S</span>
         </div>
       </div>
     </div>

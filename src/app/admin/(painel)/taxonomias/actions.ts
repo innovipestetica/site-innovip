@@ -23,7 +23,7 @@ const taxonomyInput = z.object({
 
 export type TaxonomyInput = z.input<typeof taxonomyInput>;
 
-export async function saveTaxonomyAction(input: TaxonomyInput): Promise<ActionResult> {
+export async function saveTaxonomyAction(input: TaxonomyInput): Promise<ActionResult<{ id: string }>> {
   try {
     await assertAdmin();
   } catch (error) {
@@ -50,18 +50,25 @@ export async function saveTaxonomyAction(input: TaxonomyInput): Promise<ActionRe
   const nextRevision = (baseRevision ?? 0) + 1;
   let error: PostgrestError | null = null;
   let updated = 1;
+  let savedId = id ?? "";
   if (kind === "concerns") {
     const row = { ...base, area: area ?? null };
-    if (!id) ({ error } = await supabase.from("concerns").insert(row));
-    else {
+    if (!id) {
+      const res = await supabase.from("concerns").insert(row).select("id").single();
+      error = res.error;
+      savedId = res.data?.id ?? "";
+    } else {
       const res = await supabase.from("concerns").update({ ...row, revision: nextRevision })
         .eq("id", id).eq("revision", baseRevision ?? -1).select("id");
       error = res.error;
       updated = res.data?.length ?? 0;
     }
   } else {
-    if (!id) ({ error } = await supabase.from("categories").insert(base));
-    else {
+    if (!id) {
+      const res = await supabase.from("categories").insert(base).select("id").single();
+      error = res.error;
+      savedId = res.data?.id ?? "";
+    } else {
       const res = await supabase.from("categories").update({ ...base, revision: nextRevision })
         .eq("id", id).eq("revision", baseRevision ?? -1).select("id");
       error = res.error;
@@ -75,5 +82,5 @@ export async function saveTaxonomyAction(input: TaxonomyInput): Promise<ActionRe
 
   updateTag(TAG.taxonomies);
   updateTag(TAG.content);
-  return { ok: true };
+  return { ok: true, data: { id: savedId } };
 }

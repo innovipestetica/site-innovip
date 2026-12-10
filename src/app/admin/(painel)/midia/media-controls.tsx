@@ -1,112 +1,76 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert, buttonPrimary, buttonSecondary } from "@/components/ui/form";
-import { useHydrated } from "@/components/ui/use-hydrated";
 import { TextInput } from "@/components/admin/editor/fields";
 import { formatDateTime } from "@/components/admin/ui";
+import { toast } from "@/components/admin/toast";
+import { UploadDropzone } from "@/components/admin/media/upload-dropzone";
+import { matchesSearch } from "@/lib/admin/autofill";
 import {
-  createUploadAction,
   deleteMediaAction,
-  processUploadAction,
   publishMediaAction,
   unpublishMediaAction,
   updateAltAction,
 } from "./actions";
 import { confirmDialog } from "@/components/admin/dialog";
 
-const ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
-const MAX_BYTES = 10 * 1024 * 1024;
-
-/** PUT direto no Storage (URL assinada) com progresso real via XHR. */
-function uploadWithProgress(url: string, file: File, onProgress: (pct: number) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.setRequestHeader("content-type", file.type);
-    xhr.setRequestHeader("x-upsert", "false");
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`HTTP ${xhr.status}`)));
-    xhr.onerror = () => reject(new Error("rede"));
-    xhr.send(file);
-  });
-}
-
+/**
+ * Envio na página Mídia: o mesmo componente do diálogo "Escolher imagem"
+ * (vários arquivos, arrastar e soltar, colar com Ctrl+V, progresso).
+ */
 export function Uploader() {
   const router = useRouter();
-  const hydrated = useHydrated();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const inputId = useId();
-  const [alt, setAlt] = useState("");
-  const [progress, setProgress] = useState<number | null>(null);
-  const [stage, setStage] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
-
-  async function onUpload() {
-    const file = inputRef.current?.files?.[0];
-    setMessage(null);
-    if (!file) return setMessage({ tone: "error", text: "Escolha um arquivo." });
-    if (!ACCEPT.split(",").includes(file.type)) {
-      return setMessage({ tone: "error", text: "Formato não aceito. Use JPEG, PNG, WebP ou AVIF (SVG não é aceito)." });
-    }
-    if (file.size > MAX_BYTES) return setMessage({ tone: "error", text: "Arquivo maior que 10 MB." });
-
-    setStage("Preparando envio…");
-    const start = await createUploadAction({ mime: file.type, size: file.size });
-    if (!start.ok) {
-      setStage(null);
-      return setMessage({ tone: "error", text: start.message });
-    }
-    try {
-      setStage("Enviando…");
-      setProgress(0);
-      await uploadWithProgress(start.data.signedUrl, file, setProgress);
-    } catch {
-      setStage(null);
-      setProgress(null);
-      return setMessage({ tone: "error", text: "Falha no envio. Verifique a conexão e tente de novo." });
-    }
-    setStage("Processando (removendo metadados e gerando versões)…");
-    const done = await processUploadAction({ path: start.data.path, alt });
-    setStage(null);
-    setProgress(null);
-    if (!done.ok) return setMessage({ tone: "error", text: done.message });
-    setMessage({ tone: "success", text: "Imagem enviada e já disponível para usar no site." });
-    setAlt("");
-    if (inputRef.current) inputRef.current.value = "";
-    router.refresh();
-  }
-
-  const busy = stage !== null;
   return (
-    <section aria-labelledby="enviar-imagem" className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-surface-raised p-4">
-      <h2 id="enviar-imagem" className="text-lg font-semibold text-brand-800">Enviar imagem</h2>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={inputId} className="text-sm font-semibold">Arquivo</label>
-        <p id={`${inputId}-dica`} className="text-sm text-muted">JPEG, PNG, WebP ou AVIF, até 10 MB. Use só imagens próprias ou licenciadas.</p>
-        <input id={inputId} ref={inputRef} type="file" accept={ACCEPT} aria-describedby={`${inputId}-dica`} disabled={busy}
-          className="min-h-11 rounded-[var(--radius-control)] border border-line bg-surface-raised p-2 text-sm" />
-      </div>
-      <TextInput label="Texto alternativo (descreva a imagem)" value={alt} maxLength={250}
-        hint="Recomendado: é lido por quem usa leitor de tela e pelo Google. Ex.: “Sala de atendimento com maca e iluminação natural”." onChange={(v) => setAlt(v ?? "")} />
-      {stage ? (
-        <div role="status" className="flex flex-col gap-1 text-sm">
-          <span>{stage}</span>
-          {progress !== null ? <progress max={100} value={progress} className="w-full" aria-label="Progresso do envio">{progress}%</progress> : null}
-        </div>
-      ) : null}
-      {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
-      <button type="button" className={`${buttonPrimary} self-start`} disabled={!hydrated || busy} onClick={onUpload}>
-        {busy ? "Enviando…" : "Enviar"}
-      </button>
+    <section aria-labelledby="enviar-imagem" className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-surface-raised p-5">
+      <h2 id="enviar-imagem" className="text-lg font-semibold text-brand-800">Enviar imagens</h2>
+      <UploadDropzone
+        listenPaste
+        onUploaded={(_media, info) => {
+          toast(info.duplicate ? "Esta imagem já estava na biblioteca." : "Imagem enviada e já disponível para usar no site.", info.duplicate ? "info" : "success");
+          router.refresh();
+        }}
+        onUpdated={() => router.refresh()}
+      />
     </section>
   );
 }
 
-type Asset = {
+/** Busca instantânea e filtro "sem texto alternativo" na biblioteca. */
+export function MediaGrid({ items, initialMissingAlt }: { items: { asset: Asset; thumbUrl: string | null; usedIn: string[] }[]; initialMissingAlt?: boolean }) {
+  const [query, setQuery] = useState("");
+  const [missingAlt, setMissingAlt] = useState(initialMissingAlt ?? false);
+  const visible = items.filter(({ asset, usedIn }) => (!missingAlt || !asset.alt) && (matchesSearch(asset.alt, query) || usedIn.some((t) => matchesSearch(t, query))));
+  const withoutAlt = items.filter((i) => !i.asset.alt).length;
+  return (
+    <div className="flex flex-col gap-4">
+      <div role="search" className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-sm font-semibold">
+          Buscar imagens
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Texto alternativo ou onde é usada"
+            className="min-h-11 w-72 max-w-full rounded-[var(--radius-control)] border border-line bg-surface-raised px-3 font-normal" />
+        </label>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" className="size-5 accent-brand-700" checked={missingAlt} onChange={(e) => setMissingAlt(e.target.checked)} />
+          Só sem texto alternativo ({withoutAlt})
+        </label>
+        <p className="ml-auto text-sm text-muted" aria-live="polite">{visible.length} de {items.length}</p>
+      </div>
+      {visible.length === 0 ? (
+        <p className="rounded-[var(--radius-card)] border border-dashed border-line p-8 text-center text-sm text-muted">Nenhuma imagem com esse filtro.</p>
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {visible.map(({ asset, thumbUrl, usedIn }) => (
+            <MediaCard key={`${asset.id}:${asset.revision}:${asset.status}`} asset={asset} thumbUrl={thumbUrl} usedIn={usedIn} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export type Asset = {
   id: string;
   status: "processing" | "private" | "published" | "archived";
   alt: string;
@@ -136,7 +100,8 @@ export function MediaCard({ asset, thumbUrl, usedIn }: { asset: Asset; thumbUrl:
     const res = await fn();
     setBusy(false);
     if (!res.ok) return setMessage({ tone: "error", text: res.message ?? "Falhou.", list: res.problems });
-    setMessage({ tone: "success", text: success });
+    setMessage(null);
+    toast(success);
     router.refresh();
   }
 

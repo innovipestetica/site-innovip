@@ -6,6 +6,7 @@ import { Alert, buttonPrimary, buttonSecondary } from "@/components/ui/form";
 import { useHydrated } from "@/components/ui/use-hydrated";
 import { Select, TextArea, TextInput } from "@/components/admin/editor/fields";
 import { slugify } from "@/lib/cms/content-types";
+import { toast } from "@/components/admin/toast";
 import { saveTaxonomyAction, type TaxonomyInput } from "./actions";
 
 type Item = {
@@ -92,6 +93,7 @@ function ItemForm({ kind, item, onDone }: { kind: "categories" | "concerns"; ite
       setIssues(Object.fromEntries((res.issues ?? []).map((i) => [i.path, i.message])));
       return;
     }
+    toast(item ? "Alterações salvas." : "Item criado.");
     onDone();
     router.refresh();
   }
