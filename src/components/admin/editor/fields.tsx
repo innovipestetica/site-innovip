@@ -7,7 +7,7 @@ import { centsToInput, localInputToUtc, parseBrlToCents, utcToLocalInput } from 
 import { parseRichText, richTextToSource, type RichText } from "@/lib/cms/rich-text";
 import type { MediaOption } from "@/lib/admin/media-types";
 import { MediaField, MediaGalleryField } from "@/components/admin/media/media-field";
-import { matchesSearch } from "@/lib/admin/autofill";
+import { matchesSearch, moneyInputNeedsSync } from "@/lib/admin/autofill";
 import { QuickEntryDialog } from "./quick-create";
 
 const inputClass =
@@ -132,6 +132,13 @@ export function RichTextArea(props: {
 }) {
   // Estado local do texto para não "pular" o cursor ao converter.
   const [source, setSource] = useState(() => richTextToSource(props.value));
+  // Último documento enviado ao pai: se o valor mudar POR FORA (restaurar
+  // rascunho, recarregar versão), o texto na tela é refeito a partir dele.
+  const [emitted, setEmitted] = useState<RichText>(props.value);
+  if (props.value !== emitted) {
+    setEmitted(props.value);
+    setSource(richTextToSource(props.value));
+  }
   const id = useId();
   return (
     <Described
@@ -149,8 +156,10 @@ export function RichTextArea(props: {
           aria-invalid={props.error ? true : undefined}
           aria-describedby={describedBy}
           onChange={(e) => {
+            const doc = parseRichText(e.target.value);
             setSource(e.target.value);
-            props.onChange(parseRichText(e.target.value));
+            setEmitted(doc);
+            props.onChange(doc);
           }}
           className={`${inputClass} py-2 font-mono text-sm ${props.error ? "border-danger" : "border-line"}`}
         />
@@ -218,6 +227,15 @@ export function MoneyInput(props: {
 }) {
   const [text, setText] = useState(centsToInput(props.cents));
   const [localError, setLocalError] = useState<string>();
+  // Valor mudou por fora (restaurar rascunho/versão): mostra o novo valor.
+  const [prevCents, setPrevCents] = useState(props.cents);
+  if (props.cents !== prevCents) {
+    setPrevCents(props.cents);
+    if (moneyInputNeedsSync(text, props.cents)) {
+      setText(centsToInput(props.cents));
+      setLocalError(undefined);
+    }
+  }
   const id = useId();
   return (
     <Described id={id} label={props.label} hint={props.hint ?? "Em reais, ex.: 199,90. Deixe vazio para não exibir preço."} error={localError ?? props.error}>

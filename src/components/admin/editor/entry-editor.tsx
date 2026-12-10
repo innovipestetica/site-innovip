@@ -69,7 +69,7 @@ export type EditorProps = {
   concerns: Taxonomy[];
 };
 
-type Message = { tone: "error" | "success" | "info"; text: string; list?: string[] };
+type Message = { tone: "error" | "success" | "info"; text: string; list?: string[]; link?: { href: string; label: string } };
 type DraftValue = { payload: VersionPayload; slug: string };
 type SaveResult = { revision: number; versionId: string } | null;
 
@@ -113,6 +113,27 @@ function EntryEditorInner(props: EditorProps) {
   const dirty = payloadDirty || slugDirty;
   // Outra aba/pessoa salvou uma revisão mais nova que a deste editor.
   const staleExternal = entry.latestRevision > revision;
+  // Remonta os campos quando o conteúdo é trocado por fora (rascunho
+  // restaurado, versão recarregada): campos com texto local (texto rico,
+  // preço) refazem o que mostram.
+  const [formNonce, setFormNonce] = useState(0);
+  // Página preservada pelo Next (Activity) e revisão nova vinda do servidor
+  // (ex.: "Restaurar versão" no histórico): sem alterações locais, recarrega
+  // tudo das props. Com alterações, mostra o aviso e bloqueia publicar/prévia.
+  if (staleExternal && !dirty && !busy) {
+    setPayload(props.initialPayload);
+    setSaved(JSON.stringify(props.initialPayload));
+    setRevision(entry.latestRevision);
+    setVersionId(entry.latestVersionId);
+    setSlugValue(entry.slug);
+    setSavedSlug(entry.slug);
+    setIssues({});
+    setConflict(false);
+    setMessage(null);
+    setFormNonce((n) => n + 1);
+  }
+  // Endereço automático só enquanto nunca publicado (desliga ao publicar).
+  const slugAutoOn = slugAuto && neverPublished;
 
   const draftValue = useMemo<DraftValue>(() => ({ payload, slug: slugValue }), [payload, slugValue]);
   const [pendingRestore, setPendingRestore] = useState(true);
@@ -147,7 +168,7 @@ function EntryEditorInner(props: EditorProps) {
 
   function onTitle(title: string) {
     set("title", title);
-    if (slugAuto && slugify(title)) setSlugValue(slugify(title));
+    if (slugAutoOn && slugify(title)) setSlugValue(slugify(title));
   }
 
   async function run<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
@@ -171,14 +192,17 @@ function EntryEditorInner(props: EditorProps) {
   }
 
   /** Salva versão (se mudou) e endereço (se mudou). Devolve a versão atual. */
-  async function save(): Promise<SaveResult> {
-    if (slugDirty && !neverPublished) {
-      const ok = await confirmDialog(
-        `O endereço vai mudar de “${savedSlug}” para “${slugify(slugValue)}”. Quem acessar o endereço antigo será redirecionado (301) para o novo. Continuar?`,
-        { confirmLabel: "Mudar endereço e salvar" },
-      );
-      if (!ok) return null;
-    }
+  /** Endereço já publicado vai mudar: confirma (o antigo vira 301). */
+  async function confirmSlugChange(): Promise<boolean> {
+    if (!slugDirty || neverPublished) return true;
+    return confirmDialog(
+      `O endereço vai mudar de “${savedSlug}” para “${slugify(slugValue)}”. Quem acessar o endereço antigo será redirecionado (301) para o novo. Continuar?`,
+      { confirmLabel: "Mudar endereço e salvar" },
+    );
+  }
+
+  async function save(opts: { slugConfirmed?: boolean } = {}): Promise<SaveResult> {
+    if (!opts.slugConfirmed && !(await confirmSlugChange())) return null;
     let current: SaveResult = { revision, versionId };
     const snapshot = payload;
     const snapshotJson = payloadJson;
@@ -237,30 +261,38 @@ function EntryEditorInner(props: EditorProps) {
   useSaveShortcut(() => void onSave());
 
   async function onPreview() {
+    if (staleExternal || busy) return;
     if (!dirty) {
       window.open(`/admin/previa/${versionId}`, "_blank", "noopener");
       return;
     }
-    // Abre a aba já (bloqueadores de pop-up), salva e só então carrega a prévia.
-    const win = window.open("about:blank", "_blank");
+    // Mudança de endereço publicado: confirma ANTES de abrir qualquer aba.
+    const needsConfirm = slugDirty && !neverPublished;
+    if (needsConfirm && !(await confirmSlugChange())) return;
+    // Sem diálogo no meio, abre a aba já (o clique ainda vale para o bloqueador
+    // de pop-ups); depois de um diálogo, só abre quando a prévia estiver pronta.
+    const win = needsConfirm ? null : window.open("about:blank", "_blank");
     await run("preview", async () => {
-      const res = await save();
+      const res = await save({ slugConfirmed: true });
       if (!res) {
         win?.close();
         return;
       }
-      toast(`Salvo (revisão ${res.revision}) e aberto na prévia.`);
       const url = `/admin/previa/${res.versionId}`;
       if (win) {
         win.opener = null;
         win.location.href = url;
-      } else {
-        window.open(url, "_blank", "noopener");
+        toast(`Salvo (revisão ${res.revision}) e aberto na prévia.`);
+        return;
       }
+      window.open(url, "_blank", "noopener");
+      // Pode ter sido barrada pelo bloqueador de pop-ups: deixa um link.
+      setMessage({ tone: "info", text: `Salvo (revisão ${res.revision}). Se a prévia não abriu, use o link:`, link: { href: url, label: "Abrir prévia" } });
     });
   }
 
   async function onPublish() {
+    if (staleExternal) return;
     await run("publish", async () => {
       // Salva antes, se preciso: "Salvar e publicar" num clique.
       let current: SaveResult = { revision, versionId };
@@ -277,7 +309,10 @@ function EntryEditorInner(props: EditorProps) {
       }
       if (!(await confirmDialog(`Publicar a revisão ${current.revision}? Ela substituirá a versão no ar em até 1 minuto.`, { confirmLabel: "Publicar" }))) return;
       const res = await publishAction(entry.id, current.versionId);
-      if (!res.ok) return setMessage({ tone: "error", text: res.message, list: res.problems });
+      if (!res.ok) {
+        if (res.kind === "conflict") router.refresh();
+        return setMessage({ tone: "error", text: res.message, list: res.problems });
+      }
       toast(`Revisão ${current.revision} publicada. O site atualiza em até 1 minuto.`);
       router.refresh();
     });
@@ -313,6 +348,10 @@ function EntryEditorInner(props: EditorProps) {
   function restoreDraft() {
     if (!restorable) return;
     setPayload(restorable.value.payload);
+    // Salva sobre a revisão em que o rascunho foi feito: se houver revisão mais
+    // nova no servidor, o salvamento acusa conflito em vez de sobrescrever.
+    if (restorable.baseRevision < revision) setRevision(restorable.baseRevision);
+    setFormNonce((n) => n + 1);
     if (hasSlug) {
       setSlugValue(restorable.value.slug);
       setSlugAuto(false);
@@ -352,7 +391,7 @@ function EntryEditorInner(props: EditorProps) {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={buttonSecondary} disabled={disabled} onClick={() => void onPreview()}
+            <button type="button" className={buttonSecondary} disabled={disabled || staleExternal} onClick={() => void onPreview()}
               title={dirty ? "Salva as alterações e abre a prévia em nova aba" : "Abre a prévia em nova aba"}>
               {busy === "preview" ? "Abrindo…" : "Prévia ↗"}
             </button>
@@ -361,7 +400,7 @@ function EntryEditorInner(props: EditorProps) {
               {busy === "save" ? "Salvando…" : "Salvar"}
             </button>
             {!isArchived ? (
-              <button type="button" className={buttonPrimary} disabled={disabled || !canPublishNow} onClick={() => void onPublish()}>
+              <button type="button" className={buttonPrimary} disabled={disabled || !canPublishNow || staleExternal} onClick={() => void onPublish()}>
                 {busy === "publish" ? "Publicando…" : dirty ? "Salvar e publicar" : `Publicar revisão ${revision}`}
               </button>
             ) : null}
@@ -387,8 +426,12 @@ function EntryEditorInner(props: EditorProps) {
 
       {staleExternal && !conflict ? (
         <Alert tone="info">
-          <p>Este conteúdo foi salvo em outra aba ou por outra pessoa (revisão {entry.latestRevision}).</p>
-          <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
+          <p>Há uma revisão mais nova salva no servidor (revisão {entry.latestRevision}) do que a base destas alterações (revisão {revision}).
+            Publicar e Prévia ficam bloqueados; ao salvar, o sistema avisa do conflito em vez de sobrescrever.</p>
+          <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => {
+            localDraft.discard();
+            window.location.reload();
+          }}>
             Carregar a versão mais nova (descarta o que não foi salvo aqui)
           </button>
         </Alert>
@@ -398,8 +441,14 @@ function EntryEditorInner(props: EditorProps) {
         <Alert tone={message.tone}>
           <p>{message.text}</p>
           {message.list?.length ? <ul className="mt-1 list-disc pl-5">{message.list.map((t) => <li key={t}>{t}</li>)}</ul> : null}
+          {message.link ? (
+            <a href={message.link.href} target="_blank" rel="noopener" className="mt-1 inline-flex min-h-11 items-center font-semibold underline">{message.link.label} ↗</a>
+          ) : null}
           {conflict ? (
-            <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
+            <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => {
+            localDraft.discard();
+            window.location.reload();
+          }}>
               Recarregar a versão mais nova (descarta o que não foi salvo)
             </button>
           ) : null}
@@ -410,7 +459,7 @@ function EntryEditorInner(props: EditorProps) {
       ) : null}
       {isArchived ? <Alert tone="info">Conteúdo arquivado: tire do arquivo para editar ou publicar.</Alert> : null}
 
-      <fieldset disabled={isArchived} className="flex min-w-0 flex-col gap-6">
+      <fieldset key={formNonce} disabled={isArchived} className="flex min-w-0 flex-col gap-6">
         <section aria-labelledby="dados-gerais" className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-line bg-surface-raised p-5">
           <h2 id="dados-gerais" className="text-lg font-semibold text-brand-800">Dados gerais</h2>
           <TextInput label={titleLabel} value={payload.title} maxLength={200} required error={issues.title}
@@ -439,7 +488,7 @@ function EntryEditorInner(props: EditorProps) {
                 onBlur={() => setSlugValue((s) => slugify(s) || entry.slug)}
               />
               {neverPublished && entry.type !== "landing" ? (
-                <Checkbox label="Gerar o endereço automaticamente a partir do título" checked={slugAuto}
+                <Checkbox label="Gerar o endereço automaticamente a partir do título" checked={slugAutoOn}
                   hint="Sem acentos e em minúsculas. Desmarca sozinho se você editar o endereço."
                   onChange={(on) => {
                     setSlugAuto(on);

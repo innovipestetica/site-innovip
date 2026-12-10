@@ -101,19 +101,33 @@ export async function processUploadAction(input: { path: string; alt?: string })
     return { ok: false, kind: "invalid", message: "O conteúdo do arquivo não corresponde ao formato declarado." };
   }
 
-  // Duplicata exata: reaproveita a mídia existente.
   // Duplicata exata: devolve a existente para ser selecionada no campo.
   const { data: dup } = await supabase
     .from("media_assets")
-    .select("id, alt, status, width, height, revision, created_at, public_variants")
+    .select("id, alt, status, width, height, revision, created_at, public_variants, private_variants")
     .eq("sha256", processed.sha256)
     .maybeSingle();
   if (dup) {
     await cleanup([]);
-    if (dup.status === "archived" || dup.status === "processing") {
+    if (dup.status === "processing") {
+      return { ok: false, kind: "duplicate", message: "Esta imagem já foi enviada e ainda está sendo processada. Aguarde alguns instantes e atualize a biblioteca." };
+    }
+    if (dup.status === "archived") {
       return { ok: false, kind: "duplicate", message: "Esta imagem já foi enviada e está arquivada. Recupere-a em Mídia > arquivadas." };
     }
-    const thumb = parseVariants(dup.public_variants)[0];
+    // Fora do site (status "private"): miniatura assinada; o painel avisa e
+    // oferece "Voltar ao site" (publishMediaAction).
+    let thumbUrl: string | null = null;
+    if (dup.status === "published") {
+      const v = parseVariants(dup.public_variants)[0];
+      thumbUrl = v ? publicObjectUrl(v.path) : null;
+    } else {
+      const v = parseVariants(dup.private_variants)[0];
+      if (v) {
+        const { data: signed } = await bucket.createSignedUrl(v.path, 3600);
+        thumbUrl = signed?.signedUrl ?? null;
+      }
+    }
     return {
       ok: true,
       data: {
@@ -126,7 +140,7 @@ export async function processUploadAction(input: { path: string; alt?: string })
           height: dup.height,
           revision: dup.revision,
           createdAt: dup.created_at,
-          thumbUrl: thumb ? publicObjectUrl(thumb.path) : null,
+          thumbUrl,
         },
       },
     };

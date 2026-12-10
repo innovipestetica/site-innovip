@@ -56,7 +56,12 @@ export function RowActions(props: {
       }
       if (!(await confirmDialog(`Publicar “${props.title}” (revisão ${props.latestRevision})? O site atualiza em até 1 minuto.`, { confirmLabel: "Publicar" }))) return;
       const res = await publishAction(props.id, props.latestVersionId!);
-      if (!res.ok) return void toast(res.message, "error");
+      if (!res.ok) {
+        toast(res.message, "error");
+        // Lista desatualizada: recarrega para mostrar a revisão atual.
+        if (res.kind === "conflict") router.refresh();
+        return;
+      }
       toast(`“${props.title}” publicado.`);
       router.refresh();
     });

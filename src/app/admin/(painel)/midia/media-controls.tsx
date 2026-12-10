@@ -27,8 +27,15 @@ export function Uploader() {
       <h2 id="enviar-imagem" className="text-lg font-semibold text-brand-800">Enviar imagens</h2>
       <UploadDropzone
         listenPaste
-        onUploaded={(_media, info) => {
-          toast(info.duplicate ? "Esta imagem já estava na biblioteca." : "Imagem enviada e já disponível para usar no site.", info.duplicate ? "info" : "success");
+        onUploaded={(media, info) => {
+          toast(
+            media.status !== "published"
+              ? "Esta imagem já estava na biblioteca, fora do site. Use “Voltar ao site”."
+              : info.duplicate
+                ? "Esta imagem já estava na biblioteca."
+                : "Imagem enviada e já disponível para usar no site.",
+            info.duplicate ? "info" : "success",
+          );
           router.refresh();
         }}
         onUpdated={() => router.refresh()}

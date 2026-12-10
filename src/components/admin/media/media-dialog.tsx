@@ -82,7 +82,13 @@ function DialogBody(props: Parameters<typeof MediaDialog>[0]) {
             library.upsert([media]);
             if (props.mode === "single") {
               props.onChange([media.id]);
-              setStatus(info.duplicate ? "Esta imagem já estava na biblioteca e foi escolhida no campo." : "Imagem enviada e escolhida no campo. Revise o texto alternativo e clique em Concluir.");
+              setStatus(
+                media.status !== "published"
+                  ? "Esta imagem já estava na biblioteca, mas está fora do site. Ela foi escolhida no campo; use “Voltar ao site” acima para que apareça."
+                  : info.duplicate
+                    ? "Esta imagem já estava na biblioteca e foi escolhida no campo."
+                    : "Imagem enviada e escolhida no campo. Revise o texto alternativo e clique em Concluir.",
+              );
             } else {
               // onUploaded é sempre a versão mais recente (seleção atualizada).
               const base = selected.includes(media.id) ? selected : [...selected, media.id];

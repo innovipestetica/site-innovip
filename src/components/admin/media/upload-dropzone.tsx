@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { updateAltAction } from "@/app/admin/(painel)/midia/actions";
+import { publishMediaAction, updateAltAction } from "@/app/admin/(painel)/midia/actions";
 import { altFromFilename } from "@/lib/admin/autofill";
 import { MEDIA_ACCEPT, validateImageFile, type MediaOption } from "@/lib/admin/media-types";
 import { imageFilesFrom, STAGE_LABEL, uploadImage, type UploadStage } from "@/lib/admin/upload-client";
@@ -18,6 +18,7 @@ type Item = {
   media?: MediaOption;
   duplicate?: boolean;
   savingAlt?: boolean;
+  publishing?: boolean;
 };
 
 let nextKey = 1;
@@ -138,6 +139,19 @@ export function UploadDropzone(props: {
     callbacks.current.onUpdated?.(media);
   }
 
+  async function backToSite(item: Item) {
+    if (!item.media) return;
+    patch(item.key, { publishing: true });
+    const res = await publishMediaAction(item.media.id);
+    if (!res.ok) {
+      patch(item.key, { publishing: false, error: res.message });
+      return;
+    }
+    const media = { ...item.media, status: "published" };
+    patch(item.key, { publishing: false, media, error: undefined });
+    callbacks.current.onUpdated?.(media);
+  }
+
   const active = items.filter((i) => i.stage !== "done" && i.stage !== "error").length;
   const doneCount = items.filter((i) => i.stage === "done").length;
 
@@ -232,6 +246,15 @@ export function UploadDropzone(props: {
                         {item.savingAlt ? "Salvando…" : "Salvar texto"}
                       </button>
                     ) : null}
+                  </div>
+                ) : null}
+                {item.media && item.media.status !== "published" ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] bg-gold-100 px-2 py-1 text-xs text-gold-700" role="status">
+                    <span>Esta imagem já estava na biblioteca, mas está <strong>fora do site</strong>: não aparece no site até voltar.</span>
+                    <button type="button" disabled={item.publishing} onClick={() => void backToSite(item)}
+                      className="min-h-9 rounded-[var(--radius-control)] border border-gold-700 px-2 font-semibold hover:bg-gold-300/40 disabled:opacity-60">
+                      {item.publishing ? "Voltando…" : "Voltar ao site"}
+                    </button>
                   </div>
                 ) : null}
                 {item.error ? <p className="text-xs text-danger" role="alert">{item.error}</p> : null}

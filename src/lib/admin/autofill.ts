@@ -1,3 +1,5 @@
+import { parseBrlToCents } from "@/lib/cms/format";
+
 /**
  * Automações de preenchimento do painel (funções puras, sem DOM).
  * Nada aqui grava no banco: só sugere valores que a pessoa pode editar.
@@ -79,6 +81,15 @@ export function suggestSeoTitle(title: string): string {
 export function suggestSeoDescription(summary: string | undefined): string {
   if (!summary) return "";
   return truncateForSnippet(summary, SEO_DESCRIPTION_RECOMMENDED);
+}
+
+/**
+ * Campo de dinheiro com texto local: precisa refazer o texto quando o valor
+ * em centavos mudou por fora (o texto digitado não representa mais o valor).
+ */
+export function moneyInputNeedsSync(text: string, cents: number | undefined): boolean {
+  const typed = parseBrlToCents(text);
+  return typed === null || (typed ?? undefined) !== cents;
 }
 
 /** Move um item da posição `from` para `to` (arrastar/soltar e botões). */

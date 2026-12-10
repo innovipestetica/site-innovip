@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { MediaOption } from "@/lib/admin/media-types";
+import { mergeMedia, type MediaOption } from "@/lib/admin/media-types";
 import { listMediaLibraryAction } from "@/app/admin/(painel)/midia/actions";
 
 /**
@@ -23,7 +23,7 @@ function merge(current: MediaOption[], incoming: MediaOption[]): MediaOption[] {
   const byId = new Map(current.map((m) => [m.id, m]));
   const fresh: MediaOption[] = [];
   for (const m of incoming) {
-    if (byId.has(m.id)) byId.set(m.id, { ...byId.get(m.id)!, ...m });
+    if (byId.has(m.id)) byId.set(m.id, mergeMedia(byId.get(m.id)!, m));
     else fresh.push(m);
   }
   return [...fresh, ...current.map((m) => byId.get(m.id)!)];

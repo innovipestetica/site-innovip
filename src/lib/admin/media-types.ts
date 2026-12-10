@@ -32,3 +32,8 @@ export function mediaLabel(m: Pick<MediaOption, "alt" | "width" | "height" | "st
   const status = m.status === "published" ? "" : " · fora do site";
   return `${m.alt || "(sem texto alternativo)"}${size}${status}`;
 }
+
+/** Atualiza um item sem trocar uma miniatura existente por nenhuma. */
+export function mergeMedia(old: MediaOption, incoming: MediaOption): MediaOption {
+  return { ...old, ...incoming, thumbUrl: incoming.thumbUrl ?? old.thumbUrl ?? null };
+}

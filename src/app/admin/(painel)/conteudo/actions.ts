@@ -132,6 +132,23 @@ export async function publishAction(entryId: string, versionId: string): Promise
     return { ok: false, kind: "invalid", message: "Requisição inválida." };
   }
   const supabase = await createSupabaseServerClient();
+  // Só publica a ÚLTIMA revisão salva: uma tela desatualizada (outra aba,
+  // lista antiga, página preservada ao navegar) não pode publicar versão velha.
+  const { data: latest, error: latestError } = await supabase
+    .from("cms_entry_list")
+    .select("latest_version_id, latest_revision")
+    .eq("id", entryId)
+    .maybeSingle();
+  if (latestError) return mapDbError(latestError);
+  if (!latest?.latest_version_id) return { ok: false, kind: "not_found", message: "Conteúdo não encontrado." };
+  if (latest.latest_version_id !== versionId) {
+    return {
+      ok: false,
+      kind: "conflict",
+      message: `Há uma revisão mais nova salva (revisão ${latest.latest_revision ?? "?"}). Recarregue a página para ver e publicar a versão atual.`,
+      latestRevision: latest.latest_revision ?? undefined,
+    };
+  }
   const { error } = await supabase.rpc("cms_publish", { p_entry_id: entryId, p_version_id: versionId });
   if (error) return mapDbError(error);
   invalidatePublic();
