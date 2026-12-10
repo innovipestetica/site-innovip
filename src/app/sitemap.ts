@@ -27,6 +27,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (treatments.length) entries.push({ url: absoluteUrl("/tratamentos") });
   if (promotions.length) entries.push({ url: absoluteUrl("/promocoes") });
   if (posts.length) entries.push({ url: absoluteUrl("/blog") });
+  // /sobre sempre existe (rota fixa); com página "sobre" no CMS, entra no laço abaixo.
+  if (!pages.some((p) => p.slug === "sobre")) entries.push({ url: absoluteUrl("/sobre") });
 
   for (const c of categories) {
     if (treatments.some((t) => t.treatment?.categoryIds.includes(c.id))) {

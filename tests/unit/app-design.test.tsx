@@ -158,6 +158,22 @@ describe("barra de abas do celular", () => {
     expect(splitCtaLabel("Agendar")).toEqual({ short: "Agendar", rest: "" });
   });
 
+  it("menu padrão (Início, Tratamentos, Blog, Sobre) vira Início, Tratamentos, [Agendar], Blog, Sobre", () => {
+    const menu = [
+      { label: "Início", href: "/" },
+      { label: "Tratamentos", href: "/tratamentos" },
+      { label: "Blog", href: "/blog" },
+      { label: "Sobre", href: "/sobre" },
+    ];
+    const tabs = tabBarItems(menu);
+    expect(tabs.map((t) => t.label)).toEqual(["Início", "Tratamentos", "Blog", "Sobre"]);
+    expect(tabs.map((t) => t.icon)).toEqual(["home", "sparkle", "book", "info"]);
+    const cta = <a href="https://wa.me/x">Agendar</a>;
+    const out = renderToStaticMarkup(<TabBarList tabs={tabs} cta={cta} pathname="/sobre" />);
+    expect([...out.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/", "/tratamentos", "https://wa.me/x", "/blog", "/sobre"]);
+    expect(out.match(/aria-current/g)).toHaveLength(1);
+  });
+
   it("marca a aba atual com aria-current (subpáginas inclusas) e mantém o CTA no meio", () => {
     const cta = <a href="https://wa.me/x" data-cta="evaluation" data-cta-location="mobile_bar">Agendar</a>;
     const out = renderToStaticMarkup(<TabBar tabs={tabBarItems(nav)} cta={cta} />);
