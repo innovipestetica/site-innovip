@@ -31,7 +31,7 @@ export function buildMetadata(input: {
   const largest = input.image?.sources.at(-1);
   return {
     // "Harmonização facial | Innovip" no SEO não vira "… | Innovip | Innovip".
-    title: /innovip/i.test(title) ? { absolute: title } : title,
+    title: /\binnovip\b/i.test(title) ? { absolute: title } : title,
     description,
     alternates: { canonical: absoluteUrl(input.path) },
     robots: noindex ? { index: false, follow: !input.seo?.noindex } : { index: true, follow: true },

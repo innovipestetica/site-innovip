@@ -32,4 +32,11 @@ describe("metadados", () => {
     const meta = buildMetadata({ title: "LP", path: "/lp/x", seo: { noindex: true } });
     expect(meta.robots).toEqual({ index: false, follow: false });
   });
+
+  it("título que já cita a marca não recebe o sufixo do template", () => {
+    expect(buildMetadata({ title: "Harmonização facial em São Paulo | Innovip", path: "/x" }).title).toEqual({
+      absolute: "Harmonização facial em São Paulo | Innovip",
+    });
+    expect(buildMetadata({ title: "Limpeza de pele", path: "/x" }).title).toBe("Limpeza de pele");
+  });
 });
