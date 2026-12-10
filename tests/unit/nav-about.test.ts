@@ -52,7 +52,11 @@ describe("página Sobre padrão", () => {
     expect(found.why?.id).toBe("why001");
     expect(found.flow?.id).toBe("flow01");
     expect(found.cta?.id).toBe("cta002");
-    expect(aboutPhotoId(found)).toBe("m-why");
+    // Com hero com imagem, ela tem prioridade.
+    expect(aboutPhotoId(found)).toBe("m-hero");
+    // Sem hero: 2ª imagem do "Por que escolher" (a 1ª já é o cartão grande).
+    const why = { ...found, hero: undefined };
+    expect(aboutPhotoId(why)).toBe("m-why");
     expect(aboutPhotoId(aboutBlocks([blocks[0]!]))).toBe("m-hero");
     expect(aboutBlocks([])).toEqual({ hero: undefined, why: undefined, flow: undefined, cta: undefined });
   });

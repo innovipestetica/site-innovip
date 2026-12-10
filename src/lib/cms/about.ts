@@ -36,10 +36,12 @@ export function aboutBlocks(blocks: Block[]): AboutBlocks {
   return { hero, why, flow, cta };
 }
 
-/** Foto do "Quem somos": 1ª imagem do "Por que escolher" ou a do destaque. */
+/** Foto do "Quem somos": a do destaque, senão a 2ª (ou 1ª) do "Por que escolher". */
 export function aboutPhotoId({ why, hero }: AboutBlocks): string | undefined {
-  const fromWhy = why?.type === "steps_carousel" ? why.items.find((i) => i.mediaId)?.mediaId : undefined;
-  return fromWhy ?? hero?.mediaId;
+  // A 1ª imagem do "Por que escolher" vira o cartão grande do bento logo
+  // abaixo; usar a 2ª evita a mesma foto duas vezes seguidas.
+  const ids = why?.type === "steps_carousel" ? why.items.map((i) => i.mediaId).filter((m): m is string => !!m) : [];
+  return hero?.mediaId ?? ids[1] ?? ids[0];
 }
 
 /** "facial e corporal" a partir das áreas dos objetivos e dos nomes das categorias publicadas. */
