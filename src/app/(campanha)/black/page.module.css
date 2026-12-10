@@ -239,13 +239,13 @@
 .benefitGrid,
 .stepGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
   padding: 0;
 }
 
 .benefitGridFour {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .benefitGridFour article {
@@ -757,4 +757,15 @@
   .plus::after {
     transition: none;
   }
+}
+
+/*
+ * Quatro benefícios: colunas iguais e títulos menores. A regra geral
+ * ".benefitGrid h3" (acima) vencia a de quatro colunas e fazia a última
+ * coluna ("TRATAMENTO PERSONALIZADO") passar da borda da página.
+ */
+.benefitGrid.benefitGridFour h3 {
+  font-size: clamp(1.05rem, 1.55vw, 1.5rem);
+  overflow-wrap: break-word;
+  hyphens: auto;
 }

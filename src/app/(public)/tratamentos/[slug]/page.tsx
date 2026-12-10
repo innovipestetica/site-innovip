@@ -84,10 +84,11 @@ export default async function TreatmentPage({ params }: PageProps<"/tratamentos/
             <ReadingBlocks blocks={reading} ctx={ctx} />
             {notice ? <div className="mt-4">{notice}</div> : null}
           </div>
-          <aside aria-label="Resumo do tratamento" className="lg:pt-6">
-            <div className="flex flex-col gap-5 lg:sticky lg:top-28">
+          <aside aria-label="Resumo do tratamento" className="flex flex-col gap-5 lg:pt-6">
+            {facts}
+            {/* Só o card de agendamento fica preso: o conjunto todo passa da altura da tela. */}
+            <div className="lg:sticky lg:top-28">
               <BookingCard title={t.title} evaluation={evaluation} />
-              {facts}
             </div>
           </aside>
         </div>

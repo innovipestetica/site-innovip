@@ -42,6 +42,8 @@ const readingContext = [
   "[&_.max-w-5xl]:max-w-none [&_.max-w-5xl]:px-0 [&_.max-w-5xl]:py-6 sm:[&_.max-w-5xl]:py-8",
   "[&_.max-w-3xl]:max-w-none",
   "[&_h2]:mb-4 [&_h2]:text-left",
+  // Cabeçalho de seção dos blocos: à esquerda, com o filete dourado alinhado ao título.
+  "[&_header]:mx-0 [&_header]:mb-6 [&_header]:text-left [&_header>span]:mx-0 [&_header>span]:mt-3",
   "[&_[role=note]]:text-left",
   "[&_.text-base]:text-[1.125rem] [&_.leading-relaxed]:leading-[1.7]",
   "[&_figcaption]:text-left",
