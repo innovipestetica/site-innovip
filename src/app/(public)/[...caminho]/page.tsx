@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
-import { RenderBlocks } from "@/components/blocks/render-blocks";
-import { Breadcrumbs, PageOpening } from "@/components/site/page-parts";
-import { getMedia, getPublishedEntry, listPublishedSlugs, loadPublicContext } from "@/lib/cms/public-data";
+import { CmsPageView, cmsPageMetadata } from "@/components/site/cms-page";
+import { getMedia, getPublishedEntry, listPublishedSlugs } from "@/lib/cms/public-data";
 import { resolveMissing } from "@/lib/cms/resolve-missing";
-import { buildMetadata } from "@/lib/seo";
-import { pageAttrs } from "@/lib/consent/tracking-config";
 import { getRedirect } from "@/lib/cms/public-data";
 import { absoluteUrl } from "@/lib/seo";
 import { RedirectPreview } from "@/components/site/redirect-preview";
@@ -13,9 +10,13 @@ import { RedirectPreview } from "@/components/site/redirect-preview";
  * Páginas institucionais do CMS (tipo "page"): /a-innovip, /contato,
  * /resultados, /privacidade, /cookies… Qualquer outro caminho cai aqui e é
  * resolvido por redirecionamento cadastrado ou 404.
+ * /sobre tem rota própria (src/app/(public)/sobre), que usa a página "sobre"
+ * do CMS quando publicada: aqui ela não é gerada de novo.
  */
+const OWN_ROUTES = new Set(["sobre"]);
+
 export async function generateStaticParams() {
-  const slugs = await listPublishedSlugs("page");
+  const slugs = (await listPublishedSlugs("page")).filter((slug) => !OWN_ROUTES.has(slug));
   // Cache Components exige ao menos um parâmetro; o marcador vira 404.
   return slugs.length ? slugs.map((slug) => ({ caminho: [slug] })) : [{ caminho: ["__marcador__"] }];
 }
@@ -49,8 +50,7 @@ export async function generateMetadata({ params }: PageProps<"/[...caminho]">): 
       },
     };
   }
-  const image = await getMedia(page.seo.mediaId ?? (page.data.mediaId as string | undefined));
-  return buildMetadata({ title: page.title, description: page.summary, path: `/${page.slug}`, seo: page.seo, image });
+  return cmsPageMetadata(page);
 }
 
 export default async function CmsPage({ params }: PageProps<"/[...caminho]">) {
@@ -66,12 +66,5 @@ export default async function CmsPage({ params }: PageProps<"/[...caminho]">) {
     return resolveMissing(path);
   }
 
-  const ctx = await loadPublicContext({ blocks: page.blocks, data: page.data });
-  return (
-    <main id="conteudo" className="flex-1" {...pageAttrs("page")}>
-      <Breadcrumbs items={[{ label: "Início", href: "/" }, { label: page.title, href: `/${page.slug}` }]} />
-      <PageOpening firstBlockType={page.blocks[0]?.type} title={page.title} summary={page.summary} />
-      <RenderBlocks blocks={page.blocks} ctx={ctx} />
-    </main>
-  );
+  return <CmsPageView page={page} />;
 }

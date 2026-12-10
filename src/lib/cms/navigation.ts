@@ -5,28 +5,28 @@ export type NavItem = { label: string; href: string };
 
 /**
  * Menu do site. Usa o menu das Configurações públicas quando definido;
- * senão monta um padrão SÓ com seções que têm conteúdo publicado
- * (nenhum link para página vazia).
+ * senão o padrão: Início, Tratamentos e Blog (só se houver conteúdo
+ * publicado — nenhum link para página vazia) e Sobre (rota fixa /sobre,
+ * que sempre existe).
  */
 export async function getNavigation(): Promise<NavItem[]> {
   const settings = await getPublicSettings();
   if (settings.nav?.length) return settings.nav;
 
-  const [treatments, promotions, posts, pages] = await Promise.all([
+  const [treatments, posts] = await Promise.all([
     listPublishedSlugs("treatment"),
-    listPublishedSlugs("promotion"),
     listPublishedSlugs("blog_post"),
-    listPublishedSlugs("page"),
   ]);
-  const has = (slug: string) => pages.includes(slug);
+  return defaultNavigation({ treatments: treatments.length > 0, posts: posts.length > 0 });
+}
 
+/** Menu padrão (sem menu nas Configurações públicas). */
+export function defaultNavigation(has: { treatments: boolean; posts: boolean }): NavItem[] {
   const items: (NavItem | false)[] = [
-    treatments.length > 0 && { label: "Tratamentos", href: "/tratamentos" },
-    has("resultados") && { label: "Resultados", href: "/resultados" },
-    promotions.length > 0 && { label: "Promoções", href: "/promocoes" },
-    has("a-innovip") && { label: "A Innovip", href: "/a-innovip" },
-    posts.length > 0 && { label: "Blog", href: "/blog" },
-    has("contato") && { label: "Contato", href: "/contato" },
+    { label: "Início", href: "/" },
+    has.treatments && { label: "Tratamentos", href: "/tratamentos" },
+    has.posts && { label: "Blog", href: "/blog" },
+    { label: "Sobre", href: "/sobre" },
   ];
   return items.filter((i): i is NavItem => i !== false);
 }

@@ -18,6 +18,7 @@ const ICON_BY_PATH: Record<string, TabIcon> = {
   "/promocoes": "tag",
   "/contato": "chat",
   "/a-innovip": "info",
+  "/sobre": "info",
   "/resultados": "sparkle",
 };
 
