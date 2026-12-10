@@ -59,7 +59,10 @@ export default async function CmsPage({ params }: PageProps<"/[...caminho]">) {
   if (!page) {
     const path = `/${caminho.join("/")}`;
     const redirect = await getRedirect(path);
-    if (redirect) return <RedirectPreview target={redirect.target} sourcePath={path} />;
+    // Destino interno (ex.: troca de slug): redirecionamento HTTP de verdade (308/307),
+    // que preserva a relevância no Google. Links curtos para fora do site (bio,
+    // QR code) seguem pela prévia que registra o acesso antes de redirecionar.
+    if (redirect && !redirect.target.startsWith("/")) return <RedirectPreview target={redirect.target} sourcePath={path} />;
     return resolveMissing(path);
   }
 

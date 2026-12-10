@@ -27,7 +27,6 @@ export const metadata: Metadata = {
     template: "%s | Innovip",
   },
   applicationName: "Innovip",
-  icons: { icon: "/brand/innovip-logo.webp" },
 };
 
 export const viewport: Viewport = {

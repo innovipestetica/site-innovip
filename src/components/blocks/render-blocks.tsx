@@ -31,7 +31,7 @@ function PreviewNote({ ctx, children }: { ctx: RenderContext; children: React.Re
   );
 }
 
-export function Picture({ media, sizes, priority }: { media: RenderMedia; sizes: string; priority?: boolean }) {
+export function Picture({ media, sizes, priority, className = "h-auto w-full rounded-[var(--radius-card)] object-cover" }: { media: RenderMedia; sizes: string; priority?: boolean; className?: string }) {
   const largest = media.sources.at(-1);
   if (!largest) return null;
   return (
@@ -47,7 +47,7 @@ export function Picture({ media, sizes, priority }: { media: RenderMedia; sizes:
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : undefined}
       decoding="async"
-      className="h-auto w-full rounded-[var(--radius-card)] object-cover"
+      className={className}
     />
   );
 }

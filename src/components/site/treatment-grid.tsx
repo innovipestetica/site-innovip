@@ -25,7 +25,15 @@ export function TreatmentCard({ entry: t, media }: { entry: PublishedEntry; medi
   return (
     <li className="blk-card group rounded-[var(--radius-card)] border border-line bg-surface-raised p-4 text-center transition-colors hover:border-brand-300">
       <Link href={`/tratamentos/${t.slug}`} className="flex h-full flex-col">
-        {cover ? <Picture media={cover} sizes="(min-width: 1024px) 320px, (min-width: 640px) 50vw, 100vw" /> : null}
+        {cover ? (
+          <div className="aspect-[4/3] overflow-hidden rounded-[var(--radius-card)] bg-brand-50">
+            <Picture
+              media={cover}
+              sizes="(min-width: 1024px) 320px, (min-width: 640px) 50vw, 100vw"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none"
+            />
+          </div>
+        ) : null}
         <h3 className="mt-3 text-lg font-semibold text-brand-800 group-hover:underline">{t.title}</h3>
         {t.summary ? <p className="mt-1 text-sm text-muted">{t.summary}</p> : null}
         <span className="mt-auto pt-3 text-sm font-semibold text-brand-700">Saiba mais →</span>

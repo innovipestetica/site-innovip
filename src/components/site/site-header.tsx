@@ -6,6 +6,7 @@ import { getPublicSettings } from "@/lib/cms/public-data";
 import { evaluationTarget } from "@/lib/cms/settings";
 import { EvaluationLink } from "./evaluation-link";
 import { MobileNav } from "./mobile-nav";
+import { NavLink } from "./nav-link";
 
 /** Cabeçalho do site. `reduced` = campanha: só logo e CTA. */
 export async function SiteHeader({ reduced = false }: { reduced?: boolean }) {
@@ -24,11 +25,12 @@ export async function SiteHeader({ reduced = false }: { reduced?: boolean }) {
         {items.length ? (
           <nav aria-label="Principal" className="hidden md:block">
             <ul className="flex items-center gap-1">
+              {/* usePathname (página atual) exige Suspense; o fallback mostra o mesmo link. */}
               {items.map((item) => (
                 <li key={item.href}>
-                  <Link href={item.href} className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-3 text-sm font-semibold text-ink hover:bg-brand-50 hover:text-brand-800">
-                    {item.label}
-                  </Link>
+                  <Suspense fallback={<Link href={item.href} className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-3 text-sm font-semibold text-ink hover:bg-brand-50 hover:text-brand-800">{item.label}</Link>}>
+                    <NavLink href={item.href}>{item.label}</NavLink>
+                  </Suspense>
                 </li>
               ))}
             </ul>
